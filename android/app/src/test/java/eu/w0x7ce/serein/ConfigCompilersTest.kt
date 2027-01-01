@@ -106,4 +106,59 @@ class ConfigCompilersTest {
         assertTrue(json.contains("\"MULTIPLEXING_HIGH\""))
         assertTrue(json.contains("\"noCheckUpdate\":true"))
     }
+
+    @Test
+    fun singBoxCompilerHandlesWireGuardLocalAddressHysteriaMbpsAndWsTransport() {
+        val wgNode = NodeConfig(
+            id = "wg1",
+            countryCode = "DE",
+            name = "DE WG",
+            protocol = ProtocolType.WIREGUARD,
+            host = "de.example.com",
+            port = 51820,
+            params = mapOf(
+                "localAddress" to "10.66.66.2/32",
+                "privateKey" to "priv",
+                "peerPublicKey" to "pub"
+            )
+        )
+        val wgJson = SingBoxConfigCompiler.compile(
+            SingBoxConfigCompiler.CompileOptions(node = wgNode, settings = SereinSettings())
+        )
+        assertTrue(wgJson.contains("\"local_address\":[\"10.66.66.2/32\"]"))
+
+        val hy2Node = NodeConfig(
+            id = "hy1",
+            countryCode = "SG",
+            name = "SG Hy2",
+            protocol = ProtocolType.HYSTERIA2,
+            host = "sg.example.com",
+            port = 443,
+            params = mapOf("password" to "pw", "up" to "50 Mbps", "down" to "100 Mbps")
+        )
+        val hy2Json = SingBoxConfigCompiler.compile(
+            SingBoxConfigCompiler.CompileOptions(node = hy2Node, settings = SereinSettings())
+        )
+        assertTrue(hy2Json.contains("\"up_mbps\":50"))
+        assertTrue(hy2Json.contains("\"down_mbps\":100"))
+
+        val wsNode = NodeConfig(
+            id = "ws1",
+            countryCode = "US",
+            name = "US WS",
+            protocol = ProtocolType.VLESS_REALITY,
+            host = "us.example.com",
+            port = 443,
+            params = mapOf(
+                "uuid" to "11111111-2222-3333-4444-555555555555",
+                "network" to "ws",
+                "path" to "/serein",
+                "wsHost" to "cdn.example.com"
+            )
+        )
+        val wsJson = SingBoxConfigCompiler.compile(
+            SingBoxConfigCompiler.CompileOptions(node = wsNode, settings = SereinSettings())
+        )
+        assertTrue(wsJson.contains("\"transport\":{\"type\":\"ws\",\"path\":\"/serein\",\"headers\":{\"Host\":\"cdn.example.com\"}}"))
+    }
 }

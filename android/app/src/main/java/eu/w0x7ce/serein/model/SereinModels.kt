@@ -189,7 +189,8 @@ data class SereinSnapshot(
     val globalRules: List<RoutingRule> = emptyList(),
     val perAppItems: List<PerAppItem> = emptyList(),
     val engines: List<EngineDescriptor> = ProtocolSchemaCatalog.defaultEngines,
-    val settings: SereinSettings = SereinSettings()
+    val settings: SereinSettings = SereinSettings(),
+    val isDemoData: Boolean = false
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1

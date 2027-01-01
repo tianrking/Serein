@@ -192,6 +192,7 @@ object SingBoxConfigCompiler {
                         }
                     }
                 }
+                buildTransportObject(p, sni)?.let { put("transport", it) }
             }
 
             ProtocolType.HYSTERIA2 -> buildJsonObject {
@@ -200,9 +201,9 @@ object SingBoxConfigCompiler {
                 put("server", node.host)
                 put("server_port", node.port)
                 put("password", p["password"].orEmpty())
-                p["upMbps"]?.toIntOrNull()?.takeIf { it > 0 }?.let { put("up_mbps", it) }
-                p["downMbps"]?.toIntOrNull()?.takeIf { it > 0 }?.let { put("down_mbps", it) }
-                val obfsPassword = p["obfsPassword"].orEmpty()
+                parseMbps(p["upMbps"] ?: p["up"])?.let { put("up_mbps", it) }
+                parseMbps(p["downMbps"] ?: p["down"])?.let { put("down_mbps", it) }
+                val obfsPassword = p["obfsPassword"] ?: p["obfs-password"].orEmpty()
                 if (obfsPassword.isNotBlank()) {
                     putJsonObject("obfs") {
                         put("type", "salamander")
@@ -240,6 +241,7 @@ object SingBoxConfigCompiler {
                         put("fingerprint", utls)
                     }
                 }
+                buildTransportObject(p, sni)?.let { put("transport", it) }
             }
 
             ProtocolType.WIREGUARD -> buildJsonObject {
@@ -247,8 +249,11 @@ object SingBoxConfigCompiler {
                 put("tag", "proxy")
                 put("server", node.host)
                 put("server_port", node.port)
+                val localAddr = p["localAddress"]?.takeIf { it.isNotBlank() }
+                    ?: p["address"]?.takeIf { it.isNotBlank() }
+                    ?: "10.0.0.2/32"
                 putJsonArray("local_address") {
-                    add(JsonPrimitive(p["address"].takeUnless { it.isNullOrBlank() } ?: "10.0.0.2/32"))
+                    add(JsonPrimitive(localAddr))
                 }
                 put("private_key", p["privateKey"].orEmpty())
                 put("peer_public_key", p["peerPublicKey"].orEmpty())
@@ -282,6 +287,47 @@ object SingBoxConfigCompiler {
                 put("server_port", node.port)
                 put("version", "5")
             }
+        }
+    }
+
+    private fun parseMbps(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val match = Regex("""\d+""").find(raw.trim()) ?: return null
+        return match.value.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    private fun buildTransportObject(p: Map<String, String>, defaultHost: String): JsonObject? {
+        return when (p["network"]?.trim()?.lowercase()) {
+            "ws" -> buildJsonObject {
+                put("type", "ws")
+                val path = p["path"]?.takeIf { it.isNotBlank() } ?: "/"
+                put("path", path)
+                val hostHeader = p["wsHost"]?.takeIf { it.isNotBlank() }
+                    ?: p["host"]?.takeIf { it.isNotBlank() }
+                    ?: defaultHost
+                if (hostHeader.isNotBlank()) {
+                    putJsonObject("headers") {
+                        put("Host", hostHeader)
+                    }
+                }
+            }
+            "grpc" -> buildJsonObject {
+                put("type", "grpc")
+                val svc = p["serviceName"]?.takeIf { it.isNotBlank() }
+                    ?: p["grpc-service-name"]?.takeIf { it.isNotBlank() }
+                    ?: ""
+                if (svc.isNotBlank()) put("service_name", svc)
+            }
+            "httpupgrade" -> buildJsonObject {
+                put("type", "httpupgrade")
+                val path = p["path"]?.takeIf { it.isNotBlank() } ?: "/"
+                put("path", path)
+                val hostHeader = p["wsHost"]?.takeIf { it.isNotBlank() }
+                    ?: p["host"]?.takeIf { it.isNotBlank() }
+                    ?: defaultHost
+                if (hostHeader.isNotBlank()) put("host", hostHeader)
+            }
+            else -> null
         }
     }
 

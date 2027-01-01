@@ -63,6 +63,7 @@ fun ProfilesScreen(
     onSelectProfile: (String) -> Unit,
     onSwitchPureVault: () -> Unit,
     onRefreshProfile: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit,
     onOpenYamlEditor: (String) -> Unit,
     onOpenPerApp: () -> Unit,
     onAddRule: () -> Unit,
@@ -151,7 +152,8 @@ fun ProfilesScreen(
                             isActive = isActive,
                             onSelect = { onSelectProfile(profile.id) },
                             onRefresh = { onRefreshProfile(profile.id) },
-                            onEditYaml = { onOpenYamlEditor(profile.id) }
+                            onEditYaml = { onOpenYamlEditor(profile.id) },
+                            onDelete = { onDeleteProfile(profile.id) }
                         )
                         InsetHairline(startIndent = 16.dp)
                     }
@@ -409,7 +411,8 @@ private fun YamlProfileRow(
     isActive: Boolean,
     onSelect: () -> Unit,
     onRefresh: () -> Unit,
-    onEditYaml: () -> Unit
+    onEditYaml: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
@@ -474,6 +477,13 @@ private fun YamlProfileRow(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable(onClick = onEditYaml)
+                )
+                Text(
+                    text = strings.profiles.actionDelete,
+                    color = palette.error,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable(onClick = onDelete)
                 )
             }
         }

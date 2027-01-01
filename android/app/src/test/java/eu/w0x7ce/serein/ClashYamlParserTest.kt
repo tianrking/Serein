@@ -149,4 +149,42 @@ class ClashYamlParserTest {
         assertEquals(injectedVaultId, proxyGroup.selectedNodeId)
         assertTrue(proxyGroup.candidateNodeIds.contains(injectedVaultId))
     }
+
+    @Test
+    fun parseBlockStyleNestedRealityAndWsOpts() {
+        val yaml = """
+            proxies:
+              - name: "JP Reality Nested"
+                type: vless
+                server: jp.example.com
+                port: 443
+                uuid: 11111111-2222-3333-4444-555555555555
+                servername: www.apple.com
+                reality-opts:
+                  public-key: pbk_nested_123
+                  short-id: ab12cd34
+              - name: "US WS Node"
+                type: vless
+                server: us.example.com
+                port: 443
+                uuid: 22222222-2222-3333-4444-555555555555
+                network: ws
+                ws-opts:
+                  path: /serein-ws
+                  headers:
+                    Host: cdn.example.com
+        """.trimIndent()
+
+        val parsed = ClashYamlParser.parse(yaml, profileIdPrefix = "nested")
+        assertEquals(2, parsed.nodes.size)
+
+        val reality = parsed.nodes[0]
+        assertEquals("www.apple.com", reality.params["sni"])
+        assertEquals("pbk_nested_123", reality.params["publicKey"])
+        assertEquals("ab12cd34", reality.params["shortId"])
+
+        val wsNode = parsed.nodes[1]
+        assertEquals("/serein-ws", wsNode.params["path"])
+        assertEquals("cdn.example.com", wsNode.params["wsHost"])
+    }
 }

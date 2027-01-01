@@ -1,5 +1,6 @@
 package eu.w0x7ce.serein
 
+import eu.w0x7ce.serein.data.StarterDataFactory
 import eu.w0x7ce.serein.i18n.LanguageSpec
 import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import eu.w0x7ce.serein.i18n.SereinStrings
@@ -143,6 +144,18 @@ class SereinI18nTest {
         val decoded = json.decodeFromString<SereinSettings>(legacyJson)
         assertEquals("system", decoded.languageTag)
         assertTrue(decoded.vpnConsentAccepted)
+    }
+
+    @Test
+    fun legacyDemoSnapshotDetectionWorksAndStarterIsFlaggedAsDemo() {
+        val starter = StarterDataFactory.createStarterSnapshot("en")
+        assertTrue(starter.isDemoData)
+        assertTrue(StarterDataFactory.isLegacyUnmodifiedDemo(starter))
+
+        val realSnapshot = starter.copy(
+            profiles = starter.profiles + starter.profiles.first().copy(id = "prof-real-123")
+        )
+        assertFalse(StarterDataFactory.isLegacyUnmodifiedDemo(realSnapshot))
     }
 
     private fun findBlankStrings(obj: SereinStrings, rootName: String): List<String> {

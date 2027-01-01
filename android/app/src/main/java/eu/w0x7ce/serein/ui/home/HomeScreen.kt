@@ -73,6 +73,10 @@ fun HomeScreen(
     onOpenAddSheet: () -> Unit,
     onOpenImportYaml: () -> Unit,
     onCreateNewNode: () -> Unit,
+    onOpenQrScanner: () -> Unit,
+    onImportClipboard: () -> Unit,
+    onLoadDemo: () -> Unit,
+    onExitDemo: () -> Unit,
     onToggleTunnel: () -> Unit,
     onSelectRoutingMode: (RoutingMode) -> Unit,
     onSelectGroup: (String) -> Unit,
@@ -175,6 +179,44 @@ fun HomeScreen(
             }
         }
 
+        // Optional Demo Preview Banner (only when user explicitly loaded demo preview)
+        if (snapshot.isDemoData) {
+            item(key = "home-demo-banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.warning.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                    border = BorderStroke(0.5.dp, palette.warning.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.home.demoBannerText,
+                            color = palette.ink,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        )
+                        Text(
+                            text = strings.home.exitDemoAction,
+                            color = palette.warning,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(onClick = onExitDemo)
+                        )
+                    }
+                }
+            }
+        }
+
         // Serene Primary Control Card
         item(key = "home-hero") {
             PrimaryControlCard(
@@ -193,7 +235,10 @@ fun HomeScreen(
                 isEmptyState -> {
                     EmptyOnboardingWorkspace(
                         onImportYaml = onOpenImportYaml,
-                        onCreateNode = onCreateNewNode
+                        onCreateNode = onCreateNewNode,
+                        onScanQr = onOpenQrScanner,
+                        onImportClipboard = onImportClipboard,
+                        onLoadDemo = onLoadDemo
                     )
                 }
 
@@ -366,7 +411,10 @@ private fun PrimaryControlCard(
 @Composable
 private fun EmptyOnboardingWorkspace(
     onImportYaml: () -> Unit,
-    onCreateNode: () -> Unit
+    onCreateNode: () -> Unit,
+    onScanQr: () -> Unit,
+    onImportClipboard: () -> Unit,
+    onLoadDemo: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
@@ -434,6 +482,71 @@ private fun EmptyOnboardingWorkspace(
                         )
                     }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = onScanQr,
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.recessed,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings.home.scanQrCta,
+                            color = palette.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onImportClipboard,
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.recessed,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings.home.clipboardImportCta,
+                            color = palette.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = strings.home.loadDemoCta,
+                    color = palette.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onLoadDemo
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
             }
         }
     }

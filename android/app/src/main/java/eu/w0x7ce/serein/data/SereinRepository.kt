@@ -153,7 +153,10 @@ class SereinRepository(private val context: Context) {
     fun addYamlProfile(
         name: String,
         subscriptionUrl: String,
-        yamlContent: String
+        yamlContent: String,
+        usedGb: Double = 0.0,
+        totalGb: Double = 0.0,
+        resetDays: Int = 0
     ): Result<YamlProfile> {
         val validation = ClashYamlParser.validateYaml(yamlContent)
         if (!validation.isValid) {
@@ -164,19 +167,20 @@ class SereinRepository(private val context: Context) {
         val profile = YamlProfile(
             id = id,
             type = ProfileType.YAML,
-            name = name.trim().ifEmpty { "YAML 订阅" },
+            name = name.trim().ifEmpty { "YAML Profile" },
             subscriptionUrl = subscriptionUrl.trim(),
-            usedGb = 0.0,
-            totalGb = 200.0,
-            resetDays = 30,
-            lastUpdatedLabel = "刚刚导入",
+            usedGb = usedGb.coerceAtLeast(0.0),
+            totalGb = totalGb.coerceAtLeast(0.0),
+            resetDays = resetDays.coerceAtLeast(0),
+            lastUpdatedLabel = "Just now",
             groups = parsed.groups,
             nodes = parsed.nodes,
             injectedVaultIds = emptyList(),
             overlayRules = emptyList(),
             yamlSource = yamlContent
         )
-        mutate { current ->
+        mutate { rawCurrent ->
+            val current = stripDemoIfNeeded(rawCurrent)
             current.copy(
                 activeProfileId = profile.id,
                 profiles = current.profiles + profile
@@ -185,14 +189,15 @@ class SereinRepository(private val context: Context) {
         return Result.success(profile)
     }
 
-    fun addPureVaultProfile(name: String = "自建节点纯净模式"): YamlProfile {
+    fun addPureVaultProfile(name: String = "Self-Hosted Vault"): YamlProfile {
         val profile = YamlProfile(
             id = "prof-vault-${UUID.randomUUID().toString().take(6)}",
             type = ProfileType.PURE_VAULT,
-            name = name.trim().ifEmpty { "自建节点纯净模式" },
-            lastUpdatedLabel = "本地节点库"
+            name = name.trim().ifEmpty { "Self-Hosted Vault" },
+            lastUpdatedLabel = "Local"
         )
-        mutate { current ->
+        mutate { rawCurrent ->
+            val current = stripDemoIfNeeded(rawCurrent)
             current.copy(
                 activeProfileId = profile.id,
                 profiles = current.profiles + profile
@@ -224,7 +229,10 @@ class SereinRepository(private val context: Context) {
 
     fun refreshProfileSubscription(
         profileId: String,
-        freshYamlContent: String? = null
+        freshYamlContent: String? = null,
+        usedGb: Double? = null,
+        totalGb: Double? = null,
+        resetDays: Int? = null
     ): Result<YamlProfile> {
         val target = _snapshot.value.profiles.firstOrNull { it.id == profileId }
             ?: return Result.failure(NoSuchElementException("未找到指定订阅"))
@@ -232,7 +240,12 @@ class SereinRepository(private val context: Context) {
         if (target.type != ProfileType.YAML || source.isBlank()) {
             return Result.success(target)
         }
-        val merged = ClashYamlParser.mergeRefresh(target, source, updatedLabel = "刚刚刷新")
+        val baseMerged = ClashYamlParser.mergeRefresh(target, source, updatedLabel = "Just now")
+        val merged = baseMerged.copy(
+            usedGb = usedGb?.coerceAtLeast(0.0) ?: baseMerged.usedGb,
+            totalGb = totalGb?.coerceAtLeast(0.0) ?: baseMerged.totalGb,
+            resetDays = resetDays?.coerceAtLeast(0) ?: baseMerged.resetDays
+        )
         mutate { current ->
             current.copy(
                 profiles = current.profiles.map { if (it.id == profileId) merged else it }
@@ -276,7 +289,8 @@ class SereinRepository(private val context: Context) {
     // region Vault Nodes & Per-YAML Injection
 
     fun upsertVaultNode(node: NodeConfig) {
-        mutate { current ->
+        mutate { rawCurrent ->
+            val current = stripDemoIfNeeded(rawCurrent)
             val exists = current.vaultNodes.any { it.id == node.id }
             val updatedList = if (exists) {
                 current.vaultNodes.map { if (it.id == node.id) node else it }
@@ -294,7 +308,8 @@ class SereinRepository(private val context: Context) {
     fun importNodesFromUriText(rawText: String): List<NodeConfig> {
         val parsed = UriNodeParser.parseBatch(rawText)
         if (parsed.isEmpty()) return emptyList()
-        mutate { current ->
+        mutate { rawCurrent ->
+            val current = stripDemoIfNeeded(rawCurrent)
             current.copy(
                 vaultNodes = current.vaultNodes + parsed,
                 activeVaultNodeId = current.activeVaultNodeId ?: parsed.first().id
@@ -427,7 +442,8 @@ class SereinRepository(private val context: Context) {
 
     fun upsertGlobalRule(rule: RoutingRule) {
         val cleanRule = rule.copy(isGlobal = true)
-        mutate { current ->
+        mutate { rawCurrent ->
+            val current = stripDemoIfNeeded(rawCurrent)
             val exists = current.globalRules.any { it.id == cleanRule.id }
             val next = if (exists) {
                 current.globalRules.map { if (it.id == cleanRule.id) cleanRule else it }
@@ -629,10 +645,14 @@ class SereinRepository(private val context: Context) {
     // region Reset & Empty State
 
     fun resetToStarterData() {
-        val currentSettings = _snapshot.value.settings
-        val seeded = StarterDataFactory.createStarterSnapshot(currentSettings.languageTag).copy(
-            settings = currentSettings
-        )
+        val current = _snapshot.value
+        val seeded = StarterDataFactory.createStarterSnapshot(current.settings.languageTag).let { demo ->
+            demo.copy(
+                settings = current.settings,
+                perAppItems = current.perAppItems.ifEmpty { demo.perAppItems },
+                isDemoData = true
+            )
+        }
         _snapshot.value = seeded
         persistSnapshotAsync(seeded)
     }
@@ -644,9 +664,22 @@ class SereinRepository(private val context: Context) {
                 activeVaultNodeId = null,
                 profiles = emptyList(),
                 vaultNodes = emptyList(),
-                globalRules = emptyList()
+                globalRules = emptyList(),
+                isDemoData = false
             )
         }
+    }
+
+    private fun stripDemoIfNeeded(current: SereinSnapshot): SereinSnapshot {
+        if (!current.isDemoData) return current
+        return current.copy(
+            activeProfileId = null,
+            activeVaultNodeId = null,
+            profiles = emptyList(),
+            vaultNodes = emptyList(),
+            globalRules = emptyList(),
+            isDemoData = false
+        )
     }
 
     // endregion
@@ -708,12 +741,29 @@ class SereinRepository(private val context: Context) {
                 json.decodeFromString<SereinSnapshot>(snapshotFile.readText(StandardCharsets.UTF_8))
             }.getOrNull()
             if (loaded != null) {
+                if (StarterDataFactory.isLegacyUnmodifiedDemo(loaded)) {
+                    val cleaned = loaded.copy(
+                        activeProfileId = null,
+                        activeVaultNodeId = null,
+                        profiles = emptyList(),
+                        vaultNodes = emptyList(),
+                        globalRules = emptyList(),
+                        engines = loaded.engines.ifEmpty { ProtocolSchemaCatalog.defaultEngines },
+                        isDemoData = false
+                    )
+                    writeSnapshotAtomically(cleaned)
+                    return cleaned
+                }
                 return loaded.copy(
                     engines = loaded.engines.ifEmpty { ProtocolSchemaCatalog.defaultEngines }
                 )
             }
         }
-        return StarterDataFactory.createStarterSnapshot()
+        return SereinSnapshot(
+            version = SereinSnapshot.CURRENT_SCHEMA_VERSION,
+            engines = ProtocolSchemaCatalog.defaultEngines,
+            isDemoData = false
+        )
     }
 
     private fun deriveAesKey(passphrase: String): SecretKeySpec {
@@ -831,6 +881,22 @@ rules:
   - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
   - MATCH,Work Route
 """
+
+    private val DEMO_PROFILE_IDS = setOf("prof-aurora", "prof-work", "prof-pure-vault")
+    private val DEMO_VAULT_IDS = setOf("vault-jp-anytls", "vault-sg-mieru", "vault-us-reality", "vault-de-naive")
+    private val DEMO_GLOBAL_RULE_IDS = setOf("glb-ad-regex", "glb-private-geoip", "glb-quic-port")
+
+    /**
+     * Detects an unmodified legacy auto-seeded demo snapshot so upgrading users
+     * land cleanly in a zero-built-in-node production state without touching real data.
+     */
+    internal fun isLegacyUnmodifiedDemo(snapshot: SereinSnapshot): Boolean {
+        if (snapshot.profiles.isEmpty()) return false
+        val onlyDemoProfiles = snapshot.profiles.all { it.id in DEMO_PROFILE_IDS }
+        val onlyDemoVault = snapshot.vaultNodes.all { it.id in DEMO_VAULT_IDS }
+        val onlyDemoGlobalRules = snapshot.globalRules.all { it.id in DEMO_GLOBAL_RULE_IDS }
+        return onlyDemoProfiles && onlyDemoVault && onlyDemoGlobalRules
+    }
 
     fun createStarterSnapshot(languageTag: String = SereinStringPackRegistry.SYSTEM_TAG): SereinSnapshot {
         val vaultNodes = listOf(
@@ -1045,7 +1111,8 @@ rules:
             globalRules = globalRules,
             perAppItems = starterPerApp,
             engines = ProtocolSchemaCatalog.defaultEngines,
-            settings = SereinSettings(languageTag = languageTag)
+            settings = SereinSettings(languageTag = languageTag),
+            isDemoData = true
         )
     }
 }

@@ -110,6 +110,59 @@ object ClashYamlParser {
                         put(k, v)
                     }
                 }
+                // Normalize common Clash / Mihomo kebab-case keys to Serein Canonical IR keys
+                if (get("sni").isNullOrBlank()) {
+                    rawMap["servername"]?.takeIf { it.isNotBlank() }?.let { put("sni", it) }
+                }
+                when (protocol) {
+                    ProtocolType.VLESS_REALITY -> {
+                        if (get("publicKey").isNullOrBlank()) {
+                            (rawMap["reality-opts.public-key"] ?: rawMap["public-key"])
+                                ?.takeIf { it.isNotBlank() }?.let { put("publicKey", it) }
+                        }
+                        if (get("shortId").isNullOrBlank()) {
+                            (rawMap["reality-opts.short-id"] ?: rawMap["short-id"])
+                                ?.takeIf { it.isNotBlank() }?.let { put("shortId", it) }
+                        }
+                    }
+                    ProtocolType.WIREGUARD -> {
+                        if (get("peerPublicKey").isNullOrBlank()) {
+                            (rawMap["peer-public-key"] ?: rawMap["public-key"])
+                                ?.takeIf { it.isNotBlank() }?.let { put("peerPublicKey", it) }
+                        }
+                        if (get("privateKey").isNullOrBlank()) {
+                            rawMap["private-key"]?.takeIf { it.isNotBlank() }?.let { put("privateKey", it) }
+                        }
+                        if (get("localAddress").isNullOrBlank()) {
+                            (rawMap["ip"] ?: rawMap["address"])
+                                ?.takeIf { it.isNotBlank() }?.let { put("localAddress", it) }
+                        }
+                        if (get("preSharedKey").isNullOrBlank()) {
+                            rawMap["pre-shared-key"]?.takeIf { it.isNotBlank() }?.let { put("preSharedKey", it) }
+                        }
+                    }
+                    else -> Unit
+                }
+                if (get("obfsPassword").isNullOrBlank()) {
+                    rawMap["obfs-password"]?.takeIf { it.isNotBlank() }?.let { put("obfsPassword", it) }
+                }
+                if (get("path").isNullOrBlank()) {
+                    rawMap["ws-opts.path"]?.takeIf { it.isNotBlank() }?.let { put("path", it) }
+                }
+                if (get("wsHost").isNullOrBlank()) {
+                    (rawMap["ws-opts.headers.Host"] ?: rawMap["ws-opts.headers.host"] ?: rawMap["ws-opts.Host"] ?: rawMap["host"])
+                        ?.takeIf { it.isNotBlank() }?.let { put("wsHost", it) }
+                }
+                if (get("serviceName").isNullOrBlank()) {
+                    (rawMap["grpc-opts.grpc-service-name"] ?: rawMap["grpc-service-name"])
+                        ?.takeIf { it.isNotBlank() }?.let { put("serviceName", it) }
+                }
+                if (get("upMbps").isNullOrBlank()) {
+                    rawMap["up"]?.filter { it.isDigit() }?.takeIf { it.isNotBlank() }?.let { put("upMbps", it) }
+                }
+                if (get("downMbps").isNullOrBlank()) {
+                    rawMap["down"]?.filter { it.isDigit() }?.takeIf { it.isNotBlank() }?.let { put("downMbps", it) }
+                }
             }
 
             val node = NodeConfig(
@@ -265,6 +318,9 @@ object ClashYamlParser {
         }
 
         var itemBaseIndent: Int? = null
+        var currentListKeyIndent: Int? = null
+        var nestedSubKey: String? = null
+        var nestedSubKeyIndent: Int? = null
 
         for (rawLine in sectionLines) {
             val lineNoComment = stripInlineComment(rawLine)
@@ -280,6 +336,9 @@ object ClashYamlParser {
                 if (isNewItem) {
                     flushCurrent()
                     itemBaseIndent = indent
+                    currentListKeyIndent = null
+                    nestedSubKey = null
+                    nestedSubKeyIndent = null
 
                     if (afterDash.startsWith("{") && afterDash.endsWith("}")) {
                         items += parseFlowMap(afterDash)
@@ -291,6 +350,7 @@ object ClashYamlParser {
                         if (afterDash.isNotEmpty()) {
                             parseKeyValueInto(afterDash, current!!)?.let { listKey ->
                                 currentListKey = listKey
+                                currentListKeyIndent = indent
                             }
                         }
                     }
@@ -303,9 +363,40 @@ object ClashYamlParser {
             } else if (current != null) {
                 val colonIdx = trimmed.indexOf(':')
                 if (colonIdx > 0) {
-                    flushListIntoCurrent()
-                    parseKeyValueInto(trimmed, current!!)?.let { listKey ->
-                        currentListKey = listKey
+                    val key = stripQuotes(trimmed.substring(0, colonIdx).trim())
+                    val rawVal = trimmed.substring(colonIdx + 1).trim()
+                    val parentIndent = currentListKeyIndent
+                    if (currentListKey != null && parentIndent != null && indent > parentIndent) {
+                        if (rawVal.isEmpty()) {
+                            // e.g. ws-opts: -> headers:
+                            nestedSubKey = key
+                            nestedSubKeyIndent = indent
+                        } else if (nestedSubKey != null && nestedSubKeyIndent != null && indent > nestedSubKeyIndent) {
+                            // e.g. ws-opts.headers.Host
+                            val cleanVal = stripQuotes(rawVal)
+                            current!!["$currentListKey.$nestedSubKey.$key"] = cleanVal
+                            current!![key] = cleanVal
+                        } else {
+                            // e.g. reality-opts.public-key, reality-opts.short-id, ws-opts.path
+                            nestedSubKey = null
+                            nestedSubKeyIndent = null
+                            val cleanVal = if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+                                splitInlineList(rawVal).joinToString(",")
+                            } else {
+                                stripQuotes(rawVal)
+                            }
+                            current!!["$currentListKey.$key"] = cleanVal
+                            current!![key] = cleanVal
+                        }
+                    } else {
+                        flushListIntoCurrent()
+                        nestedSubKey = null
+                        nestedSubKeyIndent = null
+                        currentListKeyIndent = null
+                        parseKeyValueInto(trimmed, current!!)?.let { listKey ->
+                            currentListKey = listKey
+                            currentListKeyIndent = indent
+                        }
                     }
                 }
             }

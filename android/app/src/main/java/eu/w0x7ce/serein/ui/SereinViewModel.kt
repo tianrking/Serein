@@ -293,6 +293,32 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         profile?.let { showToast(strings.fmt(strings.toasts.switchedProfileTemplate, it.name)) }
     }
 
+    fun deleteProfile(profileId: String) {
+        val strings = currentStrings()
+        val target = snapshot.value.profiles.firstOrNull { it.id == profileId } ?: return
+        val wasActive = snapshot.value.activeProfileId == profileId
+        repository.deleteProfile(profileId)
+        syncDefaultGroupKey()
+        val nextNode = repository.activeSelectedNode()
+        if (tunnelState.value.isActive) {
+            if (nextNode == null) {
+                SereinVpnService.stopVpn(app)
+            } else if (wasActive) {
+                hotSwapIfConnected(nextNode)
+            }
+        }
+        showToast(strings.fmt(strings.toasts.profileDeletedTemplate, target.name))
+    }
+
+    fun exitDemoMode() {
+        if (tunnelState.value.isActive) {
+            SereinVpnService.stopVpn(app)
+        }
+        repository.clearAllProfilesToEmptyState()
+        _uiState.update { it.copy(activeGroupKey = null) }
+        showToast(currentStrings().toasts.demoExited)
+    }
+
     fun switchToPureVaultMode() {
         val existing = snapshot.value.profiles.firstOrNull { it.type == ProfileType.PURE_VAULT }
         val target = existing ?: repository.addPureVaultProfile(currentStrings().home.pureVaultMode)
@@ -431,7 +457,14 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
                         ?: fallbackName
                     val body = fetched.body
                     if (body.contains("proxies:") || body.contains("proxy-groups:")) {
-                        repository.addYamlProfile(name, subscriptionUrl, body)
+                        repository.addYamlProfile(
+                            name = name,
+                            subscriptionUrl = subscriptionUrl,
+                            yamlContent = body,
+                            usedGb = fetched.usedGb ?: 0.0,
+                            totalGb = fetched.totalGb ?: 0.0,
+                            resetDays = fetched.resetDays ?: 0
+                        )
                             .onSuccess { profile ->
                                 _uiState.update {
                                     it.copy(
@@ -517,7 +550,13 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
                 } else null
                 SubscriptionFetcher.fetch(url, proxyPort)
                     .onSuccess { fetched ->
-                        repository.refreshProfileSubscription(profileId, fetched.body)
+                        repository.refreshProfileSubscription(
+                            profileId = profileId,
+                            freshYamlContent = fetched.body,
+                            usedGb = fetched.usedGb,
+                            totalGb = fetched.totalGb,
+                            resetDays = fetched.resetDays
+                        )
                             .onSuccess { showToast(strings.fmt(strings.toasts.refreshedRemoteTemplate, it.name)) }
                             .onFailure { showToast(it.message ?: strings.toasts.remoteMergeFailed) }
                     }
@@ -670,7 +709,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     fun resetToStarterData() {
         repository.resetToStarterData()
         syncDefaultGroupKey()
-        showToast(currentStrings().toasts.starterRestored)
+        showToast(currentStrings().toasts.demoLoaded)
     }
 
     fun clearToEmptyState() {
