@@ -218,13 +218,6 @@ class SereinVpnService : VpnService() {
                 }
 
                 if (!nativeCoreStarted) {
-                    // Pure-Go sidecar mode using bundled 16KB-aligned `libengine_singbox.so`:
-                    // exposes a REAL working mixed SOCKS5+HTTP proxy + Clash API without creating
-                    // a dead undrained TUN interface that would blackhole the phone's network.
-                    val previousTun = tunInterface
-                    tunInterface = null
-                    runCatching { previousTun?.close() }
-
                     val routerResult = engineManager.startSingBoxRouter(
                         node = node,
                         settings = snapshot.settings.copy(
@@ -244,6 +237,47 @@ class SereinVpnService : VpnService() {
                         exposedPort = routerResult.first.localPort
                         clashApiPort = routerResult.second
                         nativeCoreStarted = true
+
+                        val portReady = engineManager.waitForLocalPortReady(exposedPort, timeoutMs = 3500L)
+                        if (portReady && engineManager.isTunBridgeAvailable()) {
+                            val previousTun = tunInterface
+                            val pfd = establishTunInterface(
+                                fakeIpDns = fakeIpDns,
+                                ipv6Enabled = ipv6Enabled,
+                                bypassPackages = bypassPackages
+                            )
+                            if (pfd != null) {
+                                val bridged = engineManager.startTun2SocksBridge(
+                                    tunPfd = pfd,
+                                    socksPort = exposedPort,
+                                    mtu = TUN_MTU,
+                                    ipv4Cidr = "$TUN_IPV4_ADDRESS/$TUN_IPV4_PREFIX",
+                                    ipv6Cidr = if (ipv6Enabled) "$TUN_IPV6_ADDRESS/$TUN_IPV6_PREFIX" else null
+                                )
+                                if (bridged) {
+                                    tunInterface = pfd
+                                    runCatching { previousTun?.close() }
+                                    Log.i(TAG, "Full-device transparent TUN active via libengine_tun2socks.so -> 127.0.0.1:$exposedPort")
+                                } else {
+                                    Log.w(TAG, "tun2socks bridge failed to acknowledge; keeping safe local mixed proxy mode.")
+                                    runCatching { pfd.close() }
+                                    tunInterface = null
+                                    runCatching { previousTun?.close() }
+                                }
+                            } else {
+                                Log.w(TAG, "VpnService.establish() returned null; keeping safe local mixed proxy mode.")
+                                tunInterface = null
+                                runCatching { previousTun?.close() }
+                            }
+                        } else {
+                            val previousTun = tunInterface
+                            tunInterface = null
+                            runCatching { previousTun?.close() }
+                        }
+                    } else {
+                        val previousTun = tunInterface
+                        tunInterface = null
+                        runCatching { previousTun?.close() }
                     }
                 }
 

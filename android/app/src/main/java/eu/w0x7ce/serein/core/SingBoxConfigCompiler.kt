@@ -47,26 +47,31 @@ object SingBoxConfigCompiler {
 
             // DNS (minimal, safe, pure-Go compatible on Android without cgo/resolv.conf)
             putJsonObject("dns") {
+                val isDirect = options.settings.routingMode == RoutingMode.DIRECT
                 putJsonArray("servers") {
-                    add(buildJsonObject {
-                        put("tag", "dns-remote")
-                        put("type", "https")
-                        put("server", "1.1.1.1")
-                        put("detour", "proxy")
-                    })
+                    if (!isDirect) {
+                        add(buildJsonObject {
+                            put("tag", "dns-remote")
+                            put("type", "https")
+                            put("server", "1.1.1.1")
+                            put("detour", "proxy")
+                        })
+                    }
                     add(buildJsonObject {
                         put("tag", "dns-local")
                         put("type", "udp")
                         put("server", "223.5.5.5")
                     })
                 }
-                putJsonArray("rules") {
-                    add(buildJsonObject {
-                        put("domain_suffix", buildJsonArray { add(JsonPrimitive(".cn")) })
-                        put("server", "dns-local")
-                    })
+                if (!isDirect) {
+                    putJsonArray("rules") {
+                        add(buildJsonObject {
+                            put("domain_suffix", buildJsonArray { add(JsonPrimitive(".cn")) })
+                            put("server", "dns-local")
+                        })
+                    }
                 }
-                put("final", if (options.settings.routingMode == RoutingMode.DIRECT) "dns-local" else "dns-remote")
+                put("final", if (isDirect) "dns-local" else "dns-remote")
                 if (options.settings.fakeIpDns && options.includeTunInbound) {
                     put("strategy", if (options.settings.ipv6Enabled) "prefer_ipv4" else "ipv4_only")
                 }
@@ -116,6 +121,10 @@ object SingBoxConfigCompiler {
                     })
                     add(buildJsonObject {
                         put("protocol", "dns")
+                        put("action", "hijack-dns")
+                    })
+                    add(buildJsonObject {
+                        put("port", 53)
                         put("action", "hijack-dns")
                     })
 

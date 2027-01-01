@@ -1,6 +1,9 @@
 package eu.w0x7ce.serein.core
 
 import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProtocolType
@@ -18,7 +21,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 data class EngineProcessHandle(
@@ -149,7 +154,124 @@ class ProcessEngineManager(private val context: Context) {
     fun stopAll() {
         val ids = (handles.keys + processes.keys + watchdogs.keys).toSet()
         ids.forEach { stopEngine(it) }
+        stopTun2SocksBridge()
         goCoreBridge.stopCore()
+    }
+
+    fun isTunBridgeAvailable(): Boolean {
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libengine_tun2socks.so")
+        return binary.exists() && binary.canExecute()
+    }
+
+    suspend fun waitForLocalPortReady(port: Int, timeoutMs: Long = 3500L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val ok = runCatching {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), 150)
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+            delay(60L)
+        }
+        return false
+    }
+
+    /**
+     * Spawns the pure-Go `libengine_tun2socks.so` (`sing-tun` + gVisor) bridge and hands off
+     * Android's real `VpnService.establish()` TUN file descriptor over a Unix domain socket
+     * using `SCM_RIGHTS` (`android.net.LocalSocket`).
+     *
+     * Returns `true` only after the gVisor stack confirms live startup with an `'K'` ACK byte.
+     */
+    fun startTun2SocksBridge(
+        tunPfd: ParcelFileDescriptor,
+        socksPort: Int,
+        mtu: Int,
+        ipv4Cidr: String,
+        ipv6Cidr: String? = null
+    ): Boolean {
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libengine_tun2socks.so")
+        if (!binary.exists() || !binary.canExecute()) return false
+
+        stopTun2SocksBridge()
+        stoppingEngines.remove(TUN2SOCKS_ENGINE_ID)
+
+        val dir = File(context.noBackupFilesDir, "engines").apply { mkdirs() }
+        val sockFile = File(dir, "tun.sock")
+        runCatching { sockFile.delete() }
+
+        val cmd = buildList {
+            add(binary.absolutePath)
+            add("--sock"); add(sockFile.absolutePath)
+            add("--proxy"); add("127.0.0.1:$socksPort")
+            add("--mtu"); add(mtu.toString())
+            add("--ipv4"); add(ipv4Cidr)
+            if (!ipv6Cidr.isNullOrBlank()) {
+                add("--ipv6"); add(ipv6Cidr)
+            }
+        }
+
+        val proc = runCatching {
+            ProcessBuilder(cmd)
+                .directory(dir)
+                .redirectErrorStream(true)
+                .start()
+        }.getOrNull() ?: return false
+        processes[TUN2SOCKS_ENGINE_ID] = proc
+
+        val deadline = System.currentTimeMillis() + 3000L
+        while (!sockFile.exists() && System.currentTimeMillis() < deadline) {
+            if (!proc.isAlive) {
+                val log = runCatching { proc.inputStream.bufferedReader().readText().take(300) }.getOrDefault("")
+                Log.w(TAG, "tun2socks exited before socket ready: $log")
+                stopTun2SocksBridge()
+                return false
+            }
+            Thread.sleep(40L)
+        }
+        if (!sockFile.exists()) {
+            Log.w(TAG, "tun2socks socket did not appear in time")
+            stopTun2SocksBridge()
+            return false
+        }
+
+        val ackOk = runCatching {
+            LocalSocket(LocalSocket.SOCKET_STREAM).use { localSocket ->
+                localSocket.soTimeout = 3500
+                localSocket.connect(
+                    LocalSocketAddress(sockFile.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM)
+                )
+                localSocket.setFileDescriptorsForSend(arrayOf(tunPfd.fileDescriptor))
+                localSocket.outputStream.write(byteArrayOf(1))
+                localSocket.outputStream.flush()
+                val ack = localSocket.inputStream.read()
+                ack == 'K'.code
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to hand off tunFd to tun2socks", err)
+        }.getOrDefault(false)
+
+        if (!ackOk || !proc.isAlive) {
+            stopTun2SocksBridge()
+            return false
+        }
+
+        handles[TUN2SOCKS_ENGINE_ID] = EngineProcessHandle(
+            engineId = TUN2SOCKS_ENGINE_ID,
+            localPort = socksPort,
+            binaryPath = binary.absolutePath,
+            isNativeProcess = true,
+            startedAtMs = System.currentTimeMillis()
+        )
+        return true
+    }
+
+    fun stopTun2SocksBridge() {
+        stopEngine(TUN2SOCKS_ENGINE_ID)
+        val sockFile = File(File(context.noBackupFilesDir, "engines"), "tun.sock")
+        runCatching { sockFile.delete() }
     }
 
     /**
@@ -335,6 +457,7 @@ class ProcessEngineManager(private val context: Context) {
 
     companion object {
         private const val TAG = "SereinEngineMgr"
+        const val TUN2SOCKS_ENGINE_ID = "engine-tun2socks"
         const val WATCHDOG_DELAY_MS = 200L
     }
 }

@@ -69,13 +69,33 @@ case "$TARGET" in
   singbox)
     build_go_static "singbox" "https://github.com/SagerNet/sing-box.git" "v1.14.13" "./cmd/sing-box" "with_gvisor,with_quic,with_utls,with_clash_api,with_dhcp,with_wireguard"
     ;;
+  tun2socks)
+    for abi in "${ABIS[@]}"; do
+      case "$abi" in
+        arm64-v8a)   goarch="arm64" ;;
+        armeabi-v7a) goarch="arm" ;;
+        x86_64)      goarch="amd64" ;;
+        *) echo "Unsupported ABI: $abi" >&2; exit 1 ;;
+      esac
+      out_file="${OUT_BASE}/${abi}/libengine_tun2socks.so"
+      mkdir -p "$(dirname "$out_file")"
+      echo "==> Building tun2socks (${abi}) -> ${out_file}"
+      (
+        cd "${REPO_ROOT}/engines/tun2socks"
+        CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+          go build -mod=mod -trimpath -tags with_gvisor -ldflags="-s -w" -o "$out_file" .
+      )
+      ls -lh "$out_file"
+    done
+    ;;
   all)
     build_go_static "anytls" "https://github.com/anytls/anytls-go.git" "v0.0.13" "./cmd/client" ""
     build_go_static "mieru" "https://github.com/enfein/mieru.git" "v3.41.0" "./cmd/mieru" ""
     build_go_static "singbox" "https://github.com/SagerNet/sing-box.git" "v1.14.13" "./cmd/sing-box" "with_gvisor,with_quic,with_utls,with_clash_api,with_dhcp,with_wireguard"
+    bash "$0" tun2socks
     ;;
   *)
-    echo "Usage: $0 [anytls|mieru|xray|singbox|all]" >&2
+    echo "Usage: $0 [anytls|mieru|xray|singbox|tun2socks|all]" >&2
     exit 1
     ;;
 esac

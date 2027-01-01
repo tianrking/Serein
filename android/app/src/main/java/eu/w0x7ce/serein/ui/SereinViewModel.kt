@@ -349,6 +349,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     fun setRoutingMode(mode: RoutingMode) {
         val strings = currentStrings()
         repository.setRoutingMode(mode)
+        hotSwapIfConnected()
         showToast(strings.fmt(strings.toasts.switchedModeTemplate, strings.models.routingModeLabel(mode)))
     }
 

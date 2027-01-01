@@ -56,7 +56,7 @@ flowchart TB
     L1["L1 · 原生 Android UI (Kotlin 2.1 + Jetpack Compose + M3)\n三栏极简壳 · 6 套主题 · 圆形矢量国旗 · 注册式 i18n (en / zh-CN / RTL)"]
     L2["L2 · Canonical IR 与多独立 YAML Overlay\ncore/ir/ (Go) + android/.../data/ (Kotlin + DataStore JSON)\nClash YAML · 8 协议 URI 导入 · 10 类原生规则匹配"]
     L3["L3 · 控制面编排器\n按需拉起 (待机 0 MB) · 200 ms Watchdog · 并发 TCP 测速\nUDP 自动降级 · Clash API 实时遥测轮询"]
-    L4["L4 · 数据面 / 路由底座 (sing-box v1.14.x)\n实测验证的 sing-box v1.14.13 配置编译器 · FakeIP/DoH DNS\n防断网双模式：原生 TUN (仅在 libcore.aar supportsTun 时) 或混合代理"]
+    L4["L4 · 数据面 / 路由底座 (sing-box v1.14.x + sing-tun gVisor)\n实测验证的 sing-box v1.14.13 配置编译器 · FakeIP/DoH DNS\n全设备透明 TUN (libengine_tun2socks.so SCM_RIGHTS) + 混合代理回退"]
     L5["L5 · 可插拔协议引擎池 (零 Fork · 按需启动)\nTrack A: Go OutboundRegistry (进程内 / 预留 iOS)\nTrack B: libengine_anytls.so · libengine_mieru.so · libengine_singbox.so · NaiveProxy"]
 
     L1 -->|"不可变 StateFlow API"| L2
@@ -101,12 +101,12 @@ SereinStringPackRegistry.register(JaStrings.languageSpec) { JaStrings }
 | 离线扫码（相机 + 相册）与二维码分享 | 已完成 | 纯开源 CameraX + Apache-2.0 ZXing（零 Play Services 遥测） |
 | HTTP/HTTPS 订阅拉取 | 已完成 | 解析 `subscription-userinfo`、`profile-title`、`content-disposition` 与 Base64 |
 | `sing-box v1.14.13` & `Mieru v3.41.0` 编译器 | 已完成 | 已在 `NX721J` 真机实测 `sing-box check -c` 返回 `EXIT=0` |
-| 纯 Go 16 KB / 64 KB 对齐 L5 引擎 | 已完成 | `libengine_anytls.so` (5.8 MB)、`libengine_mieru.so` (13 MB)、`libengine_singbox.so` (41 MB) 均通过 `align 2**16` 与真机执行验证 |
+| 纯 Go 16 KB / 64 KB 对齐 L5 引擎 | 已完成 | `libengine_anytls.so` (5.8 MB)、`libengine_mieru.so` (13 MB)、`libengine_singbox.so` (41 MB)、`libengine_tun2socks.so` (7.7 MB) 均通过 `align 2**16` |
 | Go 解耦核心（`core/`） | 已完成 | 5/5 包通过 `go test -race ./...` 与 `-tags with_singbox`，内置 `SupportsTUN()` 防断网门控 |
 | `Clash API` 实时遥测 | 已完成 | 轮询 `127.0.0.1:9099/connections` 同步真实速率与活跃连接列表 |
-| `libcore.aar` 全设备透明 `TUN` | CI 就绪 | `.github/workflows/ci.yml` 已配置 `gomobile` + NDK r28 自动构建；当 `supportsTun()` 为 `false` 或启动失败时自动安全回退到本地混合代理 |
+| 全设备透明 `TUN` 接管 | 已完成（零 NDK） | 纯 Go `libengine_tun2socks.so`（`sing-tun` + `gVisor` + `SCM_RIGHTS` FD 移交）将全系统 TCP/UDP/DNS 流量接入 `libengine_singbox.so`；启动失败自动安全回退到本地混合代理 |
 
-> 在未合入带真实 `sing-box` 后端的 `libcore.aar` 之前，`SereinVpnService` 会以真实 `libengine_singbox.so`（+ Track B sidecar）在 `127.0.0.1:10808`（开启「允许局域网共享代理」时为 `0.0.0.0:10808`）提供可用的 mixed SOCKS5 + HTTP 代理，绝不建立无人读包的死 TUN 接口，确保测试设备不会断网。
+> 当 `libengine_tun2socks.so` 返回 `'K'` 就绪确认后，Serein 即以真实全设备透明 VPN 模式运行（`VpnService.establish()` → `SCM_RIGHTS` → `sing-tun gVisor` → `libengine_singbox.so`）；若桥接未就绪或失败，会立即关闭 TUN 并安全回退至 `127.0.0.1:10808` 混合代理，保证手机绝不断网。
 
 ---
 

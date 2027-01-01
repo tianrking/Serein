@@ -56,7 +56,7 @@ flowchart TB
     L1["L1 · Native Android UI (Kotlin 2.1 + Jetpack Compose + M3)\n3-Tab Shell · 6 Themes · Circular Vector Flags · Registry i18n (en / zh-CN / RTL)"]
     L2["L2 · Canonical IR & Isolated Multi-YAML Overlay\ncore/ir/ (Go) + android/.../data/ (Kotlin + DataStore JSON)\nClash YAML · 8-Protocol URI Importers · 10 Rule Match Types"]
     L3["L3 · Control Plane Orchestrator\nLazy Spawn (0 MB Idle) · 200 ms Watchdog · TCP Probing\nUDP Auto-Fallback · Clash API Live Telemetry Poller"]
-    L4["L4 · Data Plane / Router (sing-box v1.14.x)\nVerified sing-box v1.14.13 Config Compiler · FakeIP/DoH DNS\nSafe Dual-Mode: Native TUN (when libcore.aar supportsTun) or Mixed Proxy"]
+    L4["L4 · Data Plane / Router (sing-box v1.14.x + sing-tun gVisor)\nVerified sing-box v1.14.13 Config Compiler · FakeIP/DoH DNS\nFull-Device Transparent TUN (libengine_tun2socks.so SCM_RIGHTS) + Mixed Proxy"]
     L5["L5 · Pluggable Protocol Engine Pool (Zero-Fork, On-Demand)\nTrack A: Go OutboundRegistry (in-process / future iOS ready)\nTrack B: libengine_anytls.so · libengine_mieru.so · libengine_singbox.so · NaiveProxy"]
 
     L1 -->|"Immutable StateFlow API"| L2
@@ -101,12 +101,12 @@ SereinStringPackRegistry.register(JaStrings.languageSpec) { JaStrings }
 | QR Scanner (Camera + Gallery) & Share | Done | Pure open-source CameraX + Apache-2.0 ZXing (zero Play Services telemetry) |
 | HTTP/HTTPS Subscription Fetcher | Done | Parses `subscription-userinfo`, `profile-title`, `content-disposition`, Base64 |
 | `sing-box v1.14.13` & `Mieru v3.41.0` Compilers | Done | `sing-box check -c` verified `EXIT=0` on real `NX721J` hardware |
-| Pure-Go 16 KB / 64 KB Aligned L5 Engines | Done | `libengine_anytls.so` (5.8 MB), `libengine_mieru.so` (13 MB), `libengine_singbox.so` (41 MB) all verified `align 2**16` and executed on `NX721J` |
+| Pure-Go 16 KB / 64 KB Aligned L5 Engines | Done | `libengine_anytls.so` (5.8 MB), `libengine_mieru.so` (13 MB), `libengine_singbox.so` (41 MB), `libengine_tun2socks.so` (7.7 MB) all verified `align 2**16` |
 | Go Decoupled Core (`core/`) | Done | 5/5 packages pass `go test -race ./...` + `-tags with_singbox`; `SupportsTUN()` safety gate included |
 | `Clash API` Live Telemetry | Done | Polls `127.0.0.1:9099/connections` for real rates & active connection list |
-| Full-Device `TUN` via `libcore.aar` | CI-Ready | `gomobile` + NDK r28 workflow configured in `.github/workflows/ci.yml`; safe fallback to local mixed proxy when `supportsTun()` is `false` or startup fails |
+| Full-Device Transparent `TUN` | Done (Zero NDK) | Pure-Go `libengine_tun2socks.so` (`sing-tun` + `gVisor` + `SCM_RIGHTS` FD handoff via `LocalSocket`) routes all device TCP/UDP/DNS through `libengine_singbox.so`; falls back safely to local mixed proxy if unavailable |
 
-> In pure-Go mode (before a real `sing-box`-backed `libcore.aar` is bundled), `SereinVpnService` runs the real `libengine_singbox.so` (+ Track B sidecars) exposing a live mixed SOCKS5/HTTP proxy on `127.0.0.1:10808` (or `0.0.0.0:10808` when LAN Sharing is on) **without** opening an undrained TUN descriptor, so test devices never lose connectivity.
+> When `libengine_tun2socks.so` acknowledges startup (`'K'`), Serein runs full-device transparent VPN via `VpnService.establish()` → `SCM_RIGHTS` → `sing-tun` (`gVisor`) → `libengine_singbox.so`. If the bridge is absent or fails to start, Serein closes the TUN descriptor immediately and falls back safely to mixed SOCKS5/HTTP proxy on `127.0.0.1:10808`.
 
 ---
 

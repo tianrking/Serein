@@ -27,6 +27,9 @@ jobs:
       - name: Verify Build-Tagged sing-box Adapter Compiles
         working-directory: core
         run: go test -tags with_singbox -race -v ./router
+      - name: Verify pure-Go tun2socks Bridge Tests
+        working-directory: engines/tun2socks
+        run: go test -tags with_gvisor -race -v ./...
 
   build-core-aar:
     name: Build 16 KB Aligned libcore.aar (NDK r28)
