@@ -66,6 +66,8 @@ import eu.w0x7ce.serein.ui.editor.YamlEditorScreen
 import eu.w0x7ce.serein.ui.engine.EngineMonitorScreen
 import eu.w0x7ce.serein.ui.home.HomeScreen
 import eu.w0x7ce.serein.ui.profiles.ProfilesScreen
+import eu.w0x7ce.serein.ui.qr.NodeQrShareSheetContent
+import eu.w0x7ce.serein.ui.qr.QrScannerScreen
 import eu.w0x7ce.serein.ui.settings.PerAppScreen
 import eu.w0x7ce.serein.ui.settings.SettingsScreen
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
@@ -195,6 +197,7 @@ fun SereinRoot(
                             onSave = viewModel::saveNode,
                             onProbeDraft = viewModel::probeSingleNode,
                             onCopyShareUri = viewModel::copyNodeShareUri,
+                            onShowQrShare = { node -> viewModel.openSheet(SereinSheet.NodeQrShare(node)) },
                             onDuplicate = viewModel::duplicateNode,
                             onDelete = viewModel::deleteNode
                         )
@@ -245,6 +248,12 @@ fun SereinRoot(
                         onExportBackup = viewModel::exportBackupToClipboard,
                         onResetStarterData = viewModel::resetToStarterData,
                         onClearToEmptyState = viewModel::clearToEmptyState
+                    )
+
+                    SereinSubPage.QrScanner -> QrScannerScreen(
+                        onCancel = viewModel::popSubPage,
+                        onDecoded = viewModel::importFromDecodedQr,
+                        onGalleryError = viewModel::showToast
                     )
 
                     null -> Unit
@@ -301,6 +310,7 @@ fun SereinRoot(
                                 )
 
                                 SereinSheet.AddAction -> AddActionSheetContent(
+                                    onScanQr = { viewModel.pushSubPage(SereinSubPage.QrScanner) },
                                     onImportClipboard = viewModel::importFromClipboard,
                                     onNewNode = { viewModel.pushSubPage(SereinSubPage.NodeEditor(null, isNew = true)) },
                                     onImportYaml = { viewModel.openSheet(SereinSheet.ImportYaml) },
@@ -318,6 +328,16 @@ fun SereinRoot(
 
                                 SereinSheet.ImportYaml -> ImportYamlSheetContent(
                                     onImport = viewModel::importYamlProfile,
+                                    onFetchUrl = { name, url ->
+                                        viewModel.showToast("正在拉取订阅…")
+                                        viewModel.importSubscriptionFromUrl(name, url)
+                                    },
+                                    onDismiss = viewModel::dismissSheet
+                                )
+
+                                is SereinSheet.NodeQrShare -> NodeQrShareSheetContent(
+                                    node = sheet.node,
+                                    onCopyUri = { viewModel.copyNodeShareUri(sheet.node) },
                                     onDismiss = viewModel::dismissSheet
                                 )
 
@@ -567,6 +587,7 @@ private fun ProfileSwitcherSheetContent(
 
 @Composable
 private fun AddActionSheetContent(
+    onScanQr: () -> Unit,
     onImportClipboard: () -> Unit,
     onNewNode: () -> Unit,
     onImportYaml: () -> Unit,
@@ -576,9 +597,10 @@ private fun AddActionSheetContent(
     val palette = LocalSereinPalette.current
     SheetHeader("添加", onDismiss)
     val items = listOf(
+        Triple("扫一扫二维码导入", "相机扫码或从相册识别节点 URI 与订阅链接", onScanQr),
         Triple("从剪贴板识别导入", "自动解析 AnyTLS / Mieru / VLESS / Clash YAML", onImportClipboard),
         Triple("新建协议节点", "AnyTLS · Mieru · VLESS-REALITY · Hysteria2 · Naive", onNewNode),
-        Triple("导入独立 Clash YAML", "完全隔离策略组、节点与 Overlay 规则", onImportYaml),
+        Triple("导入独立 Clash YAML", "支持远端订阅 URL 拉取或直接粘贴 YAML", onImportYaml),
         Triple("新建分流规则（支持正则）", "DOMAIN-REGEX · IP-CIDR · GeoSite · 应用包名", onNewRule)
     )
     InsetGroupedCard {
@@ -600,6 +622,7 @@ private fun AddActionSheetContent(
 @Composable
 private fun ImportYamlSheetContent(
     onImport: (String, String, String) -> Boolean,
+    onFetchUrl: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
@@ -686,25 +709,63 @@ private fun ImportYamlSheetContent(
         )
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onImport(name.trim().ifEmpty { "新订阅.yaml" }, url.trim(), content) },
-        shape = RoundedCornerShape(14.dp),
-        color = palette.accent
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
+        if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        onFetchUrl(name.trim().ifEmpty { "订阅配置.yaml" }, url.trim())
+                    },
+                shape = RoundedCornerShape(14.dp),
+                color = palette.accent
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 13.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "从 URL 拉取",
+                        color = palette.onAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 13.dp),
-            contentAlignment = Alignment.Center
+                .weight(1f)
+                .clickable { onImport(name.trim().ifEmpty { "新订阅.yaml" }, url.trim(), content) },
+            shape = RoundedCornerShape(14.dp),
+            color = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) {
+                palette.secondary
+            } else {
+                palette.accent
+            }
         ) {
-            Text(
-                text = "校验并导入",
-                color = palette.onAccent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "导入 YAML",
+                    color = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) {
+                        palette.ink
+                    } else {
+                        palette.onAccent
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

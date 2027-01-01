@@ -74,6 +74,7 @@ fun NodeEditorScreen(
     onSave: (NodeConfig, Set<String>) -> Unit,
     onProbeDraft: suspend (NodeConfig) -> Int,
     onCopyShareUri: (NodeConfig) -> Unit,
+    onShowQrShare: (NodeConfig) -> Unit = {},
     onDuplicate: (NodeConfig) -> Unit,
     onDelete: (String) -> Unit
 ) {
@@ -656,6 +657,28 @@ fun NodeEditorScreen(
                             )
                             Text(
                                 text = "${protocol.shortBadge.lowercase()}://",
+                                color = palette.muted,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        InsetHairline(startIndent = 16.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onShowQrShare(buildDraft()) }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "显示二维码分享",
+                                color = palette.accent,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "QR",
                                 color = palette.muted,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace

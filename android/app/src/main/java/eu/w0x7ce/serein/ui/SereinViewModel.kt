@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import eu.w0x7ce.serein.SereinApp
 import eu.w0x7ce.serein.core.ProcessEngineManager
 import eu.w0x7ce.serein.data.SereinRepository
+import eu.w0x7ce.serein.data.SubscriptionFetcher
 import eu.w0x7ce.serein.data.UriNodeParser
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.NodeConfig
@@ -52,12 +53,14 @@ sealed interface SereinSubPage {
     data class YamlEditor(val profileId: String) : SereinSubPage
     data object PerApp : SereinSubPage
     data object Settings : SereinSubPage
+    data object QrScanner : SereinSubPage
 }
 
 sealed interface SereinSheet {
     data object ProfileSwitcher : SereinSheet
     data object AddAction : SereinSheet
     data object ImportYaml : SereinSheet
+    data class NodeQrShare(val node: NodeConfig) : SereinSheet
     data class ConnectionRuleAction(val connection: LiveConnection) : SereinSheet
 }
 
@@ -361,6 +364,76 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         showToast("已删除节点")
     }
 
+    fun importFromDecodedQr(rawText: String) {
+        val text = rawText.trim()
+        popSubPage()
+        if (text.isBlank()) {
+            showToast("二维码内容为空")
+            return
+        }
+        if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
+            showToast("正在拉取订阅…")
+            importSubscriptionFromUrl("扫码订阅.yaml", text)
+            return
+        }
+        if (text.contains("proxies:") || text.contains("proxy-groups:")) {
+            val res = repository.addYamlProfile("扫码配置.yaml", "", text)
+            res.onSuccess { p ->
+                _uiState.update { it.copy(activeGroupKey = p.groups.firstOrNull()?.key) }
+                showToast("已导入 YAML 配置 (${p.nodes.size} 节点)")
+            }.onFailure { err ->
+                showToast(err.message ?: "YAML 导入失败")
+            }
+            return
+        }
+        val imported = repository.importNodesFromUriText(text)
+        if (imported.isNotEmpty()) {
+            showToast("扫码导入成功：${imported.first().name} (${imported.first().protocol.displayName})")
+        } else {
+            showToast("已识别二维码但不是支持的节点或订阅")
+        }
+    }
+
+    fun importSubscriptionFromUrl(fallbackName: String, subscriptionUrl: String) {
+        viewModelScope.launch {
+            val proxyPort = if (snapshot.value.settings.proxySubUpdate && tunnelState.value.isConnected) {
+                tunnelState.value.localSocksPort.takeIf { it > 0 }
+            } else null
+
+            SubscriptionFetcher.fetch(subscriptionUrl, proxyPort)
+                .onSuccess { fetched ->
+                    val name = fetched.profileTitle
+                        ?.let { if (it.endsWith(".yaml", true) || it.endsWith(".yml", true)) it else "$it.yaml" }
+                        ?: fallbackName
+                    val body = fetched.body
+                    if (body.contains("proxies:") || body.contains("proxy-groups:")) {
+                        repository.addYamlProfile(name, subscriptionUrl, body)
+                            .onSuccess { profile ->
+                                _uiState.update {
+                                    it.copy(
+                                        activeGroupKey = profile.groups.firstOrNull()?.key,
+                                        activeSheet = null
+                                    )
+                                }
+                                showToast("已订阅 ${profile.name} (${profile.nodes.size} 节点)")
+                            }
+                            .onFailure { showToast(it.message ?: "订阅 YAML 解析失败") }
+                    } else {
+                        val nodes = repository.importNodesFromUriText(body)
+                        if (nodes.isNotEmpty()) {
+                            dismissSheet()
+                            showToast("已从订阅导入 ${nodes.size} 个节点")
+                        } else {
+                            showToast("订阅内容中未找到有效节点")
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "订阅拉取失败")
+                }
+        }
+    }
+
     fun importFromClipboard() {
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString()?.trim().orEmpty()
@@ -408,6 +481,25 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshProfile(profileId: String) {
+        val target = snapshot.value.profiles.firstOrNull { it.id == profileId }
+        val url = target?.subscriptionUrl?.trim().orEmpty()
+        if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            viewModelScope.launch {
+                val proxyPort = if (snapshot.value.settings.proxySubUpdate && tunnelState.value.isConnected) {
+                    tunnelState.value.localSocksPort.takeIf { it > 0 }
+                } else null
+                SubscriptionFetcher.fetch(url, proxyPort)
+                    .onSuccess { fetched ->
+                        repository.refreshProfileSubscription(profileId, fetched.body)
+                            .onSuccess { showToast("已从远端刷新 ${it.name}，保留自定义规则") }
+                            .onFailure { showToast(it.message ?: "远端 YAML 合并失败") }
+                    }
+                    .onFailure { err ->
+                        showToast("刷新失败：${err.message ?: "网络异常"}")
+                    }
+            }
+            return
+        }
         repository.refreshProfileSubscription(profileId)
             .onSuccess { showToast("已刷新 ${it.name}，保留自定义规则") }
             .onFailure { showToast(it.message ?: "刷新失败") }
