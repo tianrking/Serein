@@ -7,6 +7,7 @@ import eu.w0x7ce.serein.model.ProtocolBreakdownStat
 import eu.w0x7ce.serein.model.ProtocolType
 import eu.w0x7ce.serein.model.RouteBreakdownStat
 import eu.w0x7ce.serein.model.SiteTrafficStat
+import eu.w0x7ce.serein.model.TrafficInsights
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,7 @@ data class TunnelRuntimeState(
     val appStats: List<AppTrafficStat> = emptyList(),
     val routeBreakdown: List<RouteBreakdownStat> = emptyList(),
     val protocolBreakdown: List<ProtocolBreakdownStat> = emptyList(),
+    val insights: TrafficInsights = TrafficInsights(),
     val totalRequestsCaptured: Int = 0,
     val capturePaused: Boolean = false,
     val watchdogRestarts: Int = 0,
@@ -90,6 +92,7 @@ object TunnelStateBus {
                 appStats = emptyList(),
                 routeBreakdown = emptyList(),
                 protocolBreakdown = emptyList(),
+                insights = TrafficInsights(),
                 totalRequestsCaptured = 0
             )
         }

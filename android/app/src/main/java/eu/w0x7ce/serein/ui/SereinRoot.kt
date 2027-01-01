@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -173,11 +174,16 @@ fun SereinRoot(
                                 engineManager = viewModel.engineManager,
                                 rxRateSamples = uiState.rxRateSamples,
                                 txRateSamples = uiState.txRateSamples,
+                                capturePivot = uiState.capturePivot,
+                                onConsumeCapturePivot = viewModel::consumeCapturePivot,
                                 onToggleCapturePaused = viewModel::toggleCapturePaused,
-                                onExportReport = viewModel::exportTrafficReportToClipboard,
+                                onOpenExportSheet = { viewModel.openSheet(SereinSheet.ExportTrafficReport) },
                                 onClearCapturedTraffic = viewModel::clearCapturedTraffic,
                                 onSelectConnection = { conn ->
                                     viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
+                                },
+                                onSelectApp = { app ->
+                                    viewModel.openSheet(SereinSheet.AppTrafficDetail(app))
                                 }
                             )
 
@@ -355,9 +361,60 @@ fun SereinRoot(
                                 is SereinSheet.ConnectionRuleAction -> ConnectionRuleSheetContent(
                                     connection = sheet.connection,
                                     activeProfile = activeProfile,
+                                    onCopyHost = {
+                                        val clean = sheet.connection.host.substringBefore(":")
+                                        viewModel.copyTextWithToast("Host", clean, clean)
+                                    },
+                                    onCopyIp = {
+                                        val ip = sheet.connection.destinationIp.ifBlank { sheet.connection.host.substringBefore(":") }
+                                        viewModel.copyTextWithToast("IP", ip, ip)
+                                    },
+                                    onCopyJson = {
+                                        val raw = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.exportSingleFlowJson(sheet.connection)
+                                        viewModel.copyTextWithToast("Flow JSON", raw, "JSON")
+                                    },
+                                    onFilterByHost = {
+                                        val clean = sheet.connection.host.substringBefore(":")
+                                        viewModel.pivotToCapture(domainQuery = clean)
+                                    },
+                                    onFilterByApp = {
+                                        viewModel.pivotToCapture(
+                                            appPackage = sheet.connection.packageName,
+                                            appLabel = sheet.connection.appName
+                                        )
+                                    },
                                     onSelectTarget = { target ->
                                         viewModel.saveQuickRuleForConnection(sheet.connection, target)
                                     },
+                                    onDismiss = viewModel::dismissSheet
+                                )
+
+                                is SereinSheet.AppTrafficDetail -> {
+                                    val isBypassed = snapshot.perAppItems
+                                        .firstOrNull { it.packageName == sheet.app.packageName }
+                                        ?.directBypass == true
+                                    AppTrafficDetailSheetContent(
+                                        app = sheet.app,
+                                        isBypassed = isBypassed,
+                                        onViewCapturedFlows = {
+                                            viewModel.pivotToCapture(
+                                                appPackage = sheet.app.packageName,
+                                                appLabel = sheet.app.appName
+                                            )
+                                        },
+                                        onToggleBypass = {
+                                            viewModel.togglePerAppBypassFromInspector(
+                                                sheet.app.packageName,
+                                                sheet.app.appName
+                                            )
+                                        },
+                                        onDismiss = viewModel::dismissSheet
+                                    )
+                                }
+
+                                SereinSheet.ExportTrafficReport -> ExportTrafficReportSheetContent(
+                                    onExportJson = viewModel::exportTrafficReportToClipboard,
+                                    onExportCsv = viewModel::exportTrafficCsvToClipboard,
                                     onDismiss = viewModel::dismissSheet
                                 )
                             }
@@ -834,6 +891,11 @@ private fun ImportYamlSheetContent(
 private fun ConnectionRuleSheetContent(
     connection: eu.w0x7ce.serein.model.LiveConnection,
     activeProfile: eu.w0x7ce.serein.model.YamlProfile?,
+    onCopyHost: () -> Unit,
+    onCopyIp: () -> Unit,
+    onCopyJson: () -> Unit,
+    onFilterByHost: () -> Unit,
+    onFilterByApp: () -> Unit,
     onSelectTarget: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -847,7 +909,70 @@ private fun ConnectionRuleSheetContent(
             add("REJECT")
         }.distinct()
     }
+    val totalFlowBytes = (connection.downloadBytes + connection.uploadBytes).coerceAtLeast(1L)
+    val downPct = ((connection.downloadBytes * 100L) / totalFlowBytes).toInt()
+    val avgSpeed = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.avgFlowSpeedBps(connection)
+    val isSlow = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.isSlowOrStalledFlow(connection)
+    val startTime = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.formatTimeOfDay(connection.startedAtMs)
+
     SheetHeader(connection.host, onDismiss)
+
+    // Quick Copy Pill Bar
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        SheetQuickActionPill(text = strings.sheets.copyHost, onClick = onCopyHost, modifier = Modifier.weight(1f))
+        SheetQuickActionPill(text = strings.sheets.copyIp, onClick = onCopyIp, modifier = Modifier.weight(1f))
+        SheetQuickActionPill(text = strings.sheets.copyJson, onClick = onCopyJson, modifier = Modifier.weight(1f))
+    }
+
+    // Download vs Upload Ratio Bar
+    InsetGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.accent.copy(alpha = 0.25f))
+            ) {
+                val dlWeight = (connection.downloadBytes.toFloat() / totalFlowBytes.toFloat()).coerceIn(0f, 1f)
+                val ulWeight = (1f - dlWeight).coerceAtLeast(0f)
+                if (dlWeight > 0f) {
+                    Box(modifier = Modifier.weight(dlWeight.coerceAtLeast(0.02f)).height(6.dp).background(palette.success))
+                }
+                if (ulWeight > 0f) {
+                    Box(modifier = Modifier.weight(ulWeight.coerceAtLeast(0.02f)).height(6.dp).background(palette.accent))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.downloadBytes)} ($downPct%)",
+                    color = palette.success,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.uploadBytes)} (${100 - downPct}%)",
+                    color = palette.accent,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
     InsetGroupedCard {
         if (connection.packageName.isNotBlank()) {
             FlowDetailRow(
@@ -875,32 +1000,73 @@ private fun ConnectionRuleSheetContent(
         )
         InsetHairline(startIndent = 16.dp)
         FlowDetailRow(
-            label = strings.sheets.flowDetailTraffic,
-            value = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.downloadBytes)} · ↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.uploadBytes)}"
+            label = strings.sheets.flowDetailStartTime,
+            value = buildString {
+                append(startTime)
+                if (connection.durationMs > 0L) {
+                    append(" · ")
+                    append(
+                        if (connection.durationMs < 1000L) "${connection.durationMs}ms"
+                        else String.format(java.util.Locale.US, "%.1fs", connection.durationMs / 1000.0)
+                    )
+                }
+            }
         )
-        if (connection.isActive && (connection.rxBytesPerSec > 0L || connection.txBytesPerSec > 0L)) {
-            InsetHairline(startIndent = 16.dp)
-            FlowDetailRow(
-                label = strings.sheets.flowDetailSpeed,
-                value = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.rxBytesPerSec)}/s · ↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.txBytesPerSec)}/s",
-                valueColor = palette.success
-            )
-        }
-        if (connection.durationMs > 0L) {
-            InsetHairline(startIndent = 16.dp)
-            FlowDetailRow(
-                label = strings.sheets.flowDetailDuration,
-                value = if (connection.durationMs < 1000L) "${connection.durationMs}ms"
-                else String.format(java.util.Locale.US, "%.1fs", connection.durationMs / 1000.0)
-            )
-        }
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = if (connection.isActive && connection.rxBytesPerSec > 0L) strings.sheets.flowDetailSpeed else strings.sheets.flowDetailAvgSpeed,
+            value = if (connection.isActive && connection.rxBytesPerSec > 0L) {
+                "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.rxBytesPerSec)}/s"
+            } else {
+                "${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(avgSpeed)}/s"
+            },
+            valueColor = if (connection.isActive) palette.success else palette.ink
+        )
         InsetHairline(startIndent = 16.dp)
         FlowDetailRow(
             label = strings.sheets.flowDetailStatus,
-            value = if (connection.isActive) strings.engine.flowLiveBadge else strings.engine.flowClosedBadge,
-            valueColor = if (connection.isActive) palette.success else palette.muted
+            value = when {
+                connection.isActive && isSlow -> "${strings.engine.flowLiveBadge} · ${strings.engine.slowBadge}"
+                connection.isActive -> strings.engine.flowLiveBadge
+                isSlow -> strings.engine.slowBadge
+                else -> strings.engine.flowClosedBadge
+            },
+            valueColor = when {
+                isSlow -> palette.warning
+                connection.isActive -> palette.success
+                else -> palette.muted
+            }
         )
     }
+
+    // Pivot Actions
+    InsetGroupedCard {
+        Text(
+            text = strings.sheets.flowActionFilterHost,
+            color = palette.accent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onFilterByHost)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+        if (connection.packageName.isNotBlank()) {
+            InsetHairline(startIndent = 16.dp)
+            Text(
+                text = strings.sheets.flowActionFilterApp,
+                color = palette.accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onFilterByApp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+        }
+    }
+
+    // 1-Tap Routing Rules
     InsetGroupedCard {
         targets.forEachIndexed { idx, target ->
             val label = when (target) {
@@ -921,9 +1087,192 @@ private fun ConnectionRuleSheetContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectTarget(target) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
             )
             if (idx < targets.lastIndex) InsetHairline(startIndent = 16.dp)
+        }
+    }
+}
+
+@Composable
+private fun SheetQuickActionPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.card,
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+        ) {
+            Text(
+                text = text,
+                color = palette.accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppTrafficDetailSheetContent(
+    app: eu.w0x7ce.serein.model.AppTrafficStat,
+    isBypassed: Boolean,
+    onViewCapturedFlows: () -> Unit,
+    onToggleBypass: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    val totalBytes = app.totalBytes.coerceAtLeast(1L)
+    val downPct = ((app.downloadBytes * 100L) / totalBytes).toInt()
+
+    SheetHeader(app.appName, onDismiss)
+    Text(
+        text = app.packageName,
+        color = palette.muted,
+        fontSize = 11.sp,
+        fontFamily = FontFamily.Monospace,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+
+    InsetGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.accent.copy(alpha = 0.25f))
+            ) {
+                val dlWeight = (app.downloadBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                val ulWeight = (1f - dlWeight).coerceAtLeast(0f)
+                if (dlWeight > 0f) Box(modifier = Modifier.weight(dlWeight.coerceAtLeast(0.02f)).height(6.dp).background(palette.success))
+                if (ulWeight > 0f) Box(modifier = Modifier.weight(ulWeight.coerceAtLeast(0.02f)).height(6.dp).background(palette.accent))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(app.downloadBytes)} ($downPct%)",
+                    color = palette.success,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(app.uploadBytes)}",
+                    color = palette.accent,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = strings.engine.metricPeakLabel,
+            value = "${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(app.peakRxBytesPerSec)}/s",
+            valueColor = palette.success
+        )
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = strings.engine.tabCaptureShort,
+            value = strings.fmt(strings.engine.siteReqCountTemplate, app.requestCount)
+        )
+    }
+
+    if (app.topDomains.isNotEmpty()) {
+        InsetGroupedCard {
+            Text(
+                text = strings.sheets.appDetailTopDomains,
+                color = palette.muted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+            )
+            app.topDomains.forEachIndexed { idx, domain ->
+                Text(
+                    text = domain,
+                    color = palette.ink,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+                if (idx < app.topDomains.lastIndex) InsetHairline(startIndent = 16.dp)
+            }
+            Spacer(modifier = Modifier.padding(bottom = 4.dp))
+        }
+    }
+
+    InsetGroupedCard {
+        Text(
+            text = strings.sheets.appActionViewCapture,
+            color = palette.accent,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onViewCapturedFlows)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+        InsetHairline(startIndent = 16.dp)
+        Text(
+            text = if (isBypassed) strings.sheets.appActionBypassOn else strings.sheets.appActionBypassOff,
+            color = if (isBypassed) palette.warning else palette.ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleBypass)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        )
+    }
+}
+
+@Composable
+private fun ExportTrafficReportSheetContent(
+    onExportJson: () -> Unit,
+    onExportCsv: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    SheetHeader(strings.sheets.exportTitle, onDismiss)
+    InsetGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onExportJson)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(strings.sheets.exportJsonTitle, color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(strings.sheets.exportJsonSubtitle, color = palette.muted, fontSize = 12.sp)
+        }
+        InsetHairline(startIndent = 16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onExportCsv)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(strings.sheets.exportCsvTitle, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(strings.sheets.exportCsvSubtitle, color = palette.muted, fontSize = 12.sp)
         }
     }
 }

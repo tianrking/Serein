@@ -406,6 +406,7 @@ class SereinVpnService : VpnService() {
                             appStats = summary.appStats,
                             routeBreakdown = summary.routeBreakdown,
                             protocolBreakdown = summary.protocolBreakdown,
+                            insights = summary.insights,
                             totalRequestsCaptured = summary.totalRequestsCaptured
                         )
                     }

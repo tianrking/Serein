@@ -203,7 +203,21 @@ data class EngineStrings(
     val routeProxyLabel: String,
     val routeDirectLabel: String,
     val routeRejectLabel: String,
-    val appTopDomainsEmpty: String
+    val appTopDomainsEmpty: String,
+    val sectionInsights: String,
+    val insightTopAppTemplate: String,
+    val insightTrackersTemplate: String,
+    val insightSlowFlowsTemplate: String,
+    val tapToInspect: String,
+    val filterSlow: String,
+    val filterTracker: String,
+    val sortNewest: String,
+    val sortLargest: String,
+    val sortSlowest: String,
+    val sortFastest: String,
+    val trackerBadge: String,
+    val slowBadge: String,
+    val protocolFilterTemplate: String
 )
 
 @Immutable
@@ -380,6 +394,22 @@ data class SheetStrings(
     val flowDetailApp: String,
     val flowDetailDuration: String,
     val flowDetailSpeed: String,
+    val copyHost: String,
+    val copyIp: String,
+    val copyJson: String,
+    val flowDetailStartTime: String,
+    val flowDetailAvgSpeed: String,
+    val flowActionFilterHost: String,
+    val flowActionFilterApp: String,
+    val appDetailTopDomains: String,
+    val appActionViewCapture: String,
+    val appActionBypassOn: String,
+    val appActionBypassOff: String,
+    val exportTitle: String,
+    val exportJsonTitle: String,
+    val exportJsonSubtitle: String,
+    val exportCsvTitle: String,
+    val exportCsvSubtitle: String,
     val consentTitle: String,
     val consentBody: String,
     val consentDeny: String,
@@ -460,7 +490,10 @@ data class ToastStrings(
     val profileDeletedTemplate: String,
     val profilesCleared: String,
     val languageChangedTemplate: String,
-    val trafficReportCopied: String
+    val trafficReportCopied: String,
+    val trafficCsvCopied: String,
+    val copiedTemplate: String,
+    val appBypassUpdatedTemplate: String
 )
 
 @Immutable

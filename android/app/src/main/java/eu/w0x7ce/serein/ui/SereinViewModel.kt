@@ -18,6 +18,7 @@ import eu.w0x7ce.serein.data.SubscriptionFetcher
 import eu.w0x7ce.serein.data.UriNodeParser
 import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import eu.w0x7ce.serein.i18n.SereinStrings
+import eu.w0x7ce.serein.model.AppTrafficStat
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProfileType
@@ -68,7 +69,18 @@ sealed interface SereinSheet {
     data object ImportYaml : SereinSheet
     data class NodeQrShare(val node: NodeConfig) : SereinSheet
     data class ConnectionRuleAction(val connection: LiveConnection) : SereinSheet
+    data class AppTrafficDetail(val app: AppTrafficStat) : SereinSheet
+    data object ExportTrafficReport : SereinSheet
 }
+
+data class CapturePivotRequest(
+    val appPackage: String? = null,
+    val appLabel: String? = null,
+    val domainQuery: String? = null,
+    val protocolLabel: String? = null,
+    val presetFilter: String? = null,
+    val nonce: Long = System.nanoTime()
+)
 
 data class SereinUiState(
     val activeTab: SereinTab = SereinTab.HOME,
@@ -82,7 +94,8 @@ data class SereinUiState(
     val txRateSamples: List<Long> = List(32) { 0L },
     val subPageStack: List<SereinSubPage> = emptyList(),
     val activeSheet: SereinSheet? = null,
-    val showVpnConsentDialog: Boolean = false
+    val showVpnConsentDialog: Boolean = false,
+    val capturePivot: CapturePivotRequest? = null
 ) {
     val topSubPage: SereinSubPage?
         get() = subPageStack.lastOrNull()
@@ -170,8 +183,52 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             apps = state.appStats,
             flows = state.capturedFlows
         )
-        copyToClipboard("Serein Traffic Report", report)
+        copyToClipboard("Serein Traffic Report JSON", report)
+        dismissSheet()
         showToast(currentStrings().toasts.trafficReportCopied)
+    }
+
+    fun exportTrafficCsvToClipboard() {
+        val csv = TrafficAnalyticsTracker.exportReportCsv(tunnelState.value.capturedFlows)
+        copyToClipboard("Serein Capture CSV", csv)
+        dismissSheet()
+        showToast(currentStrings().toasts.trafficCsvCopied)
+    }
+
+    fun copyTextWithToast(label: String, text: String, toastValue: String = label) {
+        copyToClipboard(label, text)
+        showToast(currentStrings().fmt(currentStrings().toasts.copiedTemplate, toastValue))
+    }
+
+    fun togglePerAppBypassFromInspector(packageName: String, appName: String) {
+        repository.togglePerAppDirectBypass(packageName)
+        showToast(currentStrings().fmt(currentStrings().toasts.appBypassUpdatedTemplate, appName))
+    }
+
+    fun pivotToCapture(
+        appPackage: String? = null,
+        appLabel: String? = null,
+        domainQuery: String? = null,
+        protocolLabel: String? = null,
+        presetFilter: String? = null
+    ) {
+        dismissSheet()
+        _uiState.update {
+            it.copy(
+                activeTab = SereinTab.DATA,
+                capturePivot = CapturePivotRequest(
+                    appPackage = appPackage,
+                    appLabel = appLabel,
+                    domainQuery = domainQuery,
+                    protocolLabel = protocolLabel,
+                    presetFilter = presetFilter
+                )
+            )
+        }
+    }
+
+    fun consumeCapturePivot() {
+        _uiState.update { it.copy(capturePivot = null) }
     }
 
     // region Navigation & Overlays

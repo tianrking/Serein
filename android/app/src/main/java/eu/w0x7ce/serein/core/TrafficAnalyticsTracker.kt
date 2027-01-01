@@ -5,11 +5,15 @@ import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.ProtocolBreakdownStat
 import eu.w0x7ce.serein.model.RouteBreakdownStat
 import eu.w0x7ce.serein.model.SiteTrafficStat
+import eu.w0x7ce.serein.model.TrafficInsights
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 data class TelemetrySummary(
@@ -28,7 +32,8 @@ data class TelemetrySummary(
     val appStats: List<AppTrafficStat>,
     val routeBreakdown: List<RouteBreakdownStat>,
     val protocolBreakdown: List<ProtocolBreakdownStat>,
-    val totalRequestsCaptured: Int
+    val totalRequestsCaptured: Int,
+    val insights: TrafficInsights = TrafficInsights()
 )
 
 /**
@@ -260,6 +265,46 @@ class TrafficAnalyticsTracker(
 
         val sortedFlows = capturedFlows.values
             .sortedWith(compareByDescending<LiveConnection> { it.isActive }.thenByDescending { it.timestampMs })
+        val sortedRootSites = toSortedSiteStats(rootSiteStats)
+        val sortedApps = appStats.values
+            .sortedWith(compareByDescending<MutableAppStats> { it.downloadBytes + it.uploadBytes }.thenByDescending { it.requestCount })
+            .take(40)
+            .map { a ->
+                AppTrafficStat(
+                    packageName = a.packageName,
+                    appName = a.appName,
+                    downloadBytes = a.downloadBytes,
+                    uploadBytes = a.uploadBytes,
+                    rxBytesPerSec = a.rxBytesPerSec,
+                    txBytesPerSec = a.txBytesPerSec,
+                    peakRxBytesPerSec = a.peakRxBytesPerSec,
+                    requestCount = a.requestCount,
+                    activeCount = a.activeCount,
+                    topDomains = a.domainBytes.entries
+                        .sortedByDescending { it.value }
+                        .take(3)
+                        .map { it.key },
+                    lastSeenMs = a.lastSeenMs
+                )
+            }
+
+        val totalCapturedBytes = sortedFlows.sumOf { it.downloadBytes + it.uploadBytes }.coerceAtLeast(1L)
+        val slowFlowCount = sortedFlows.count { isSlowOrStalledFlow(it) }
+        val trackerFlows = sortedFlows.filter { isLikelyTrackerHost(it.host) }
+        val topApp = sortedApps.firstOrNull()
+        val topSite = sortedRootSites.firstOrNull()
+        val insights = TrafficInsights(
+            slowFlowCount = slowFlowCount,
+            trackerFlowCount = trackerFlows.size,
+            trackerBytes = trackerFlows.sumOf { it.downloadBytes + it.uploadBytes },
+            topAppName = topApp?.appName.orEmpty(),
+            topAppPackage = topApp?.packageName.orEmpty(),
+            topAppBytes = topApp?.totalBytes ?: 0L,
+            topAppSharePercent = if (topApp != null) ((topApp.totalBytes * 100L) / totalCapturedBytes).toInt().coerceIn(0, 100) else 0,
+            topSiteDomain = topSite?.domain.orEmpty(),
+            topSiteBytes = topSite?.totalBytes ?: 0L,
+            topSiteSharePercent = if (topSite != null) ((topSite.totalBytes * 100L) / totalCapturedBytes).toInt().coerceIn(0, 100) else 0
+        )
 
         return TelemetrySummary(
             rxBytesPerSec = rxRate,
@@ -273,35 +318,16 @@ class TrafficAnalyticsTracker(
             activeConnections = liveConnectionsOut.sortedByDescending { it.rxBytesPerSec + it.txBytesPerSec },
             capturedFlows = sortedFlows,
             siteStats = toSortedSiteStats(siteStats),
-            rootSiteStats = toSortedSiteStats(rootSiteStats),
-            appStats = appStats.values
-                .sortedWith(compareByDescending<MutableAppStats> { it.downloadBytes + it.uploadBytes }.thenByDescending { it.requestCount })
-                .take(40)
-                .map { a ->
-                    AppTrafficStat(
-                        packageName = a.packageName,
-                        appName = a.appName,
-                        downloadBytes = a.downloadBytes,
-                        uploadBytes = a.uploadBytes,
-                        rxBytesPerSec = a.rxBytesPerSec,
-                        txBytesPerSec = a.txBytesPerSec,
-                        peakRxBytesPerSec = a.peakRxBytesPerSec,
-                        requestCount = a.requestCount,
-                        activeCount = a.activeCount,
-                        topDomains = a.domainBytes.entries
-                            .sortedByDescending { it.value }
-                            .take(3)
-                            .map { it.key },
-                        lastSeenMs = a.lastSeenMs
-                    )
-                },
+            rootSiteStats = sortedRootSites,
+            appStats = sortedApps,
             routeBreakdown = routeStats.values
                 .sortedByDescending { it.downloadBytes + it.uploadBytes }
                 .map { RouteBreakdownStat(it.route, it.downloadBytes, it.uploadBytes, it.requestCount) },
             protocolBreakdown = protocolStats.values
                 .sortedByDescending { it.totalBytes }
                 .map { ProtocolBreakdownStat(it.label, it.totalBytes, it.requestCount) },
-            totalRequestsCaptured = totalRequestsCaptured
+            totalRequestsCaptured = totalRequestsCaptured,
+            insights = insights
         )
     }
 
@@ -385,6 +411,112 @@ class TrafficAnalyticsTracker(
         )
 
         private val IPV4_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+        private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+        private val TRACKER_SUBSTRINGS = listOf(
+            "doubleclick",
+            "googlesyndication",
+            "googleadservices",
+            "google-analytics",
+            "app-measurement",
+            "crashlytics",
+            "firebaselogging",
+            "firebase-settings",
+            "adservice",
+            "telemetry",
+            "metrics",
+            "tracker",
+            "umeng",
+            "bugly",
+            "adjust.com",
+            "appsflyer",
+            "branch.io",
+            "mixpanel",
+            "amplitude",
+            "sentry.io",
+            "segment.io"
+        )
+        private val TRACKER_PREFIXES = listOf("ads.", "ad.", "log.", "stats.")
+
+        fun isLikelyTrackerHost(host: String): Boolean {
+            val clean = host.trim().lowercase(Locale.US).substringBefore(":")
+            if (clean.isEmpty()) return false
+            if (TRACKER_SUBSTRINGS.any { clean.contains(it) }) return true
+            return TRACKER_PREFIXES.any { clean.startsWith(it) }
+        }
+
+        fun avgFlowSpeedBps(conn: LiveConnection): Long {
+            val total = (conn.downloadBytes + conn.uploadBytes).coerceAtLeast(0L)
+            val durationMs = conn.durationMs.coerceAtLeast(1_000L)
+            return (total * 1_000L) / durationMs
+        }
+
+        fun isSlowOrStalledFlow(conn: LiveConnection): Boolean {
+            val total = conn.downloadBytes + conn.uploadBytes
+            return (conn.isActive && conn.durationMs >= 5_000L && conn.downloadBytes == 0L) ||
+                (conn.durationMs >= 3_000L && total > 0L && avgFlowSpeedBps(conn) < 2_048L)
+        }
+
+        fun formatTimeOfDay(epochMs: Long): String = runCatching {
+            Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(TIME_FMT)
+        }.getOrDefault("--:--:--")
+
+        fun exportSingleFlowJson(flow: LiveConnection): String = buildJsonObject {
+            put("id", flow.id)
+            put("host", flow.host)
+            put("destIp", flow.destinationIp)
+            put("port", flow.port)
+            put("protocol", flow.protocol)
+            put("app", flow.appName)
+            put("package", flow.packageName)
+            put("route", flow.target)
+            put("rule", flow.rule)
+            put("downloadBytes", flow.downloadBytes)
+            put("uploadBytes", flow.uploadBytes)
+            put("rxBps", flow.rxBytesPerSec)
+            put("txBps", flow.txBytesPerSec)
+            put("avgBps", avgFlowSpeedBps(flow))
+            put("durationMs", flow.durationMs)
+            put("startedAtMs", flow.startedAtMs)
+            put("active", flow.isActive)
+            put("tracker", isLikelyTrackerHost(flow.host))
+            put("slow", isSlowOrStalledFlow(flow))
+        }.toString()
+
+        private fun csvEscape(raw: String): String {
+            return if (raw.contains(',') || raw.contains('"') || raw.contains('\n')) {
+                "\"${raw.replace("\"", "\"\"")}\""
+            } else {
+                raw
+            }
+        }
+
+        fun exportReportCsv(flows: List<LiveConnection>): String {
+            val sb = StringBuilder()
+            sb.appendLine("timestamp,app,package,host,dest_ip,port,protocol,route,rule,download_bytes,upload_bytes,duration_ms,avg_bps,status")
+            flows.forEach { f ->
+                val ts = runCatching { Instant.ofEpochMilli(f.startedAtMs).toString() }.getOrDefault("")
+                val status = when {
+                    f.isActive -> "LIVE"
+                    isSlowOrStalledFlow(f) -> "SLOW"
+                    else -> "DONE"
+                }
+                sb.append(csvEscape(ts)).append(',')
+                sb.append(csvEscape(f.appName)).append(',')
+                sb.append(csvEscape(f.packageName)).append(',')
+                sb.append(csvEscape(f.host)).append(',')
+                sb.append(csvEscape(f.destinationIp)).append(',')
+                sb.append(csvEscape(f.port)).append(',')
+                sb.append(csvEscape(f.protocol)).append(',')
+                sb.append(csvEscape(f.target)).append(',')
+                sb.append(csvEscape(f.rule)).append(',')
+                sb.append(f.downloadBytes).append(',')
+                sb.append(f.uploadBytes).append(',')
+                sb.append(f.durationMs).append(',')
+                sb.append(avgFlowSpeedBps(f)).append(',')
+                sb.append(status).append('\n')
+            }
+            return sb.toString()
+        }
 
         fun extractRootDomain(host: String): String {
             val clean = host.trim().lowercase(Locale.US).trimEnd('.')

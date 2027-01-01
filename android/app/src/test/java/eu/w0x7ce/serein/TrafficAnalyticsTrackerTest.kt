@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class TrafficAnalyticsTrackerTest {
 
@@ -260,5 +261,62 @@ class TrafficAnalyticsTrackerTest {
         assertTrue(jsonReport.contains("\"topApps\""))
         assertTrue(jsonReport.contains("\"com.android.vending\""))
         assertTrue(jsonReport.contains("\"googleapis.com\""))
+    }
+
+    @Test
+    fun detectsTrackersSlowFlowsInsightsAndExportsCsvAndFlowJson() {
+        assertTrue(TrafficAnalyticsTracker.isLikelyTrackerHost("firebaselogging-pa.googleapis.com:443"))
+        assertTrue(TrafficAnalyticsTracker.isLikelyTrackerHost("ads.example.com"))
+        assertFalse(TrafficAnalyticsTracker.isLikelyTrackerHost("www.google.com:443"))
+
+        val tracker = TrafficAnalyticsTracker()
+        tracker.reset(nowMs = 1_000L)
+        val raw = """
+            {
+              "downloadTotal": 10000,
+              "uploadTotal": 2000,
+              "memory": 9000000,
+              "connections": [
+                {
+                  "id": "t1",
+                  "upload": 500,
+                  "download": 1000,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["proxy"],
+                  "rule": "final",
+                  "metadata": {"network": "tcp", "sourcePort": "60001", "destinationIP": "1.2.3.4", "destinationPort": "443", "host": "app-measurement.com"}
+                },
+                {
+                  "id": "s1",
+                  "upload": 500,
+                  "download": 0,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["proxy"],
+                  "rule": "final",
+                  "metadata": {"network": "tcp", "sourcePort": "60002", "destinationIP": "5.6.7.8", "destinationPort": "443", "host": "slow.example.com"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val snap = ClashApiTelemetryClient.parseConnectionsJson(raw, nowMs = Instant.parse("2027-01-01T08:00:08Z").toEpochMilli())
+        val summary = tracker.ingest(
+            snapshot = snap,
+            nowMs = Instant.parse("2027-01-01T08:00:08Z").toEpochMilli(),
+            appOwnerLookup = { ResolvedAppOwner(10100, "DemoApp", "com.example.demo") }
+        )
+
+        assertEquals(1, summary.insights.trackerFlowCount)
+        assertEquals(2, summary.insights.slowFlowCount)
+        assertEquals("DemoApp", summary.insights.topAppName)
+        assertEquals(100, summary.insights.topAppSharePercent)
+
+        val csv = TrafficAnalyticsTracker.exportReportCsv(summary.capturedFlows)
+        assertTrue(csv.startsWith("timestamp,app,package,host,dest_ip,port,protocol,route,rule,download_bytes,upload_bytes,duration_ms,avg_bps,status"))
+        assertTrue(csv.contains("app-measurement.com:443"))
+        assertTrue(csv.contains("DemoApp"))
+
+        val singleJson = TrafficAnalyticsTracker.exportSingleFlowJson(summary.capturedFlows.first { it.id == "t1" })
+        assertTrue(singleJson.contains("\"tracker\":true"))
+        assertTrue(singleJson.contains("\"com.example.demo\""))
     }
 }

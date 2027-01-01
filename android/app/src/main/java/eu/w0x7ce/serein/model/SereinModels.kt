@@ -223,6 +223,20 @@ data class ProtocolBreakdownStat(
 )
 
 @Serializable
+data class TrafficInsights(
+    val slowFlowCount: Int = 0,
+    val trackerFlowCount: Int = 0,
+    val trackerBytes: Long = 0L,
+    val topAppName: String = "",
+    val topAppPackage: String = "",
+    val topAppBytes: Long = 0L,
+    val topAppSharePercent: Int = 0,
+    val topSiteDomain: String = "",
+    val topSiteBytes: Long = 0L,
+    val topSiteSharePercent: Int = 0
+)
+
+@Serializable
 data class PerAppItem(
     val packageName: String,
     val appName: String,
