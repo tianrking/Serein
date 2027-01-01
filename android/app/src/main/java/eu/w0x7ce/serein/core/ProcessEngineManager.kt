@@ -1,0 +1,266 @@
+package eu.w0x7ce.serein.core
+
+import android.content.Context
+import android.util.Log
+import eu.w0x7ce.serein.model.NodeConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.ConcurrentHashMap
+
+data class EngineProcessHandle(
+    val engineId: String,
+    val localPort: Int,
+    val binaryPath: String?,
+    val isNativeProcess: Boolean,
+    val startedAtMs: Long
+)
+
+/**
+ * Manages L5 pluggable protocol engines (`libengine_*.so` inside `nativeLibraryDir`) with:
+ * - Zero Dynamic Code Loading (Google Play compliant W^X execution from `nativeLibraryDir`)
+ * - Dynamic ephemeral loopback SOCKS5 port allocation
+ * - 200 ms Watchdog coroutine auto-restart on unexpected OEM process termination
+ * - Strict 0 MB idle guarantee (zero processes spawned until explicitly needed)
+ */
+class ProcessEngineManager(private val context: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val handles = ConcurrentHashMap<String, EngineProcessHandle>()
+    private val processes = ConcurrentHashMap<String, Process>()
+    private val watchdogs = ConcurrentHashMap<String, Job>()
+    private val stoppingEngines = ConcurrentHashMap.newKeySet<String>()
+
+    val goCoreBridge: GoCoreBridgeAdapter = GoCoreBridgeAdapter()
+
+    fun allocateFreeLoopbackPort(): Int {
+        return ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { socket ->
+            socket.reuseAddress = true
+            socket.localPort
+        }
+    }
+
+    fun binaryFileFor(engineId: String): File {
+        val libDir = File(context.applicationInfo.nativeLibraryDir)
+        val normalized = engineId
+            .lowercase()
+            .removePrefix("engine-")
+            .replace('-', '_')
+        val fileName = "libengine_${normalized}.so"
+        return File(libDir, fileName)
+    }
+
+    fun isEngineBinaryAvailable(engineId: String): Boolean {
+        if (engineId == "core-singbox") return goCoreBridge.isAvailable()
+        val file = binaryFileFor(engineId)
+        return file.exists() && file.canExecute()
+    }
+
+    fun listBundledEngineBinaries(): List<String> {
+        val libDir = File(context.applicationInfo.nativeLibraryDir)
+        return libDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("libengine_") && it.name.endsWith(".so") }
+            ?.map { it.name }
+            ?.sorted()
+            ?: emptyList()
+    }
+
+    fun activeEngineIds(): Set<String> = handles.keys.toSet()
+
+    fun getHandle(engineId: String): EngineProcessHandle? = handles[engineId]
+
+    fun startEngine(
+        engineId: String,
+        node: NodeConfig,
+        watchdogEnabled: Boolean = true,
+        onRestarted: (Int) -> Unit = {}
+    ): EngineProcessHandle {
+        stopEngine(engineId)
+        stoppingEngines.remove(engineId)
+
+        val port = allocateFreeLoopbackPort()
+        val configFile = writeEngineConfig(engineId, node, port)
+        val binary = binaryFileFor(engineId)
+
+        if (engineId != "core-singbox" && binary.exists() && binary.canExecute()) {
+            val process = spawnSidecarProcess(binary, configFile, port)
+            processes[engineId] = process
+            val handle = EngineProcessHandle(
+                engineId = engineId,
+                localPort = port,
+                binaryPath = binary.absolutePath,
+                isNativeProcess = true,
+                startedAtMs = System.currentTimeMillis()
+            )
+            handles[engineId] = handle
+
+            if (watchdogEnabled) {
+                launchWatchdog(engineId, binary, configFile, port, onRestarted)
+            }
+            return handle
+        }
+
+        // In-process engine or sidecar binary not yet bundled in debug APK:
+        // register clean logical handle so orchestrator & VPN lifecycle stay deterministic.
+        val handle = EngineProcessHandle(
+            engineId = engineId,
+            localPort = port,
+            binaryPath = binary.takeIf { it.exists() }?.absolutePath,
+            isNativeProcess = false,
+            startedAtMs = System.currentTimeMillis()
+        )
+        handles[engineId] = handle
+        return handle
+    }
+
+    fun stopEngine(engineId: String) {
+        stoppingEngines.add(engineId)
+        watchdogs.remove(engineId)?.cancel()
+        processes.remove(engineId)?.let { proc ->
+            runCatching {
+                proc.destroy()
+                if (proc.isAlive) {
+                    proc.destroyForcibly()
+                }
+            }
+        }
+        handles.remove(engineId)
+    }
+
+    fun stopAll() {
+        val ids = (handles.keys + processes.keys + watchdogs.keys).toSet()
+        ids.forEach { stopEngine(it) }
+        goCoreBridge.stopCore()
+    }
+
+    private fun spawnSidecarProcess(binary: File, configFile: File, port: Int): Process {
+        return ProcessBuilder(
+            binary.absolutePath,
+            "--config", configFile.absolutePath,
+            "--listen", "127.0.0.1:$port"
+        )
+            .directory(context.noBackupFilesDir)
+            .redirectErrorStream(true)
+            .start()
+    }
+
+    private fun launchWatchdog(
+        engineId: String,
+        binary: File,
+        configFile: File,
+        port: Int,
+        onRestarted: (Int) -> Unit
+    ) {
+        watchdogs[engineId] = scope.launch {
+            var restarts = 0
+            while (isActive && !stoppingEngines.contains(engineId)) {
+                val proc = processes[engineId] ?: break
+                val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
+                if (!isActive || stoppingEngines.contains(engineId)) break
+
+                Log.w(TAG, "L5 engine '$engineId' exited unexpectedly (code=$exitCode). Restarting in ${WATCHDOG_DELAY_MS}ms.")
+                delay(WATCHDOG_DELAY_MS)
+                if (!isActive || stoppingEngines.contains(engineId)) break
+
+                val respawned = runCatching {
+                    spawnSidecarProcess(binary, configFile, port)
+                }.getOrNull()
+
+                if (respawned != null) {
+                    restarts++
+                    processes[engineId] = respawned
+                    onRestarted(restarts)
+                } else {
+                    Log.e(TAG, "Failed to restart L5 engine '$engineId'")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun writeEngineConfig(engineId: String, node: NodeConfig, port: Int): File {
+        val dir = File(context.noBackupFilesDir, "engines").apply { mkdirs() }
+        val file = File(dir, "$engineId.json")
+        val json: JsonObject = buildJsonObject {
+            put("engineId", JsonPrimitive(engineId))
+            put("listen", JsonPrimitive("127.0.0.1:$port"))
+            put("protocol", JsonPrimitive(node.protocol.name))
+            put("host", JsonPrimitive(node.host))
+            put("port", JsonPrimitive(node.port))
+            put("skipCertVerify", JsonPrimitive(node.skipCertVerify))
+            put("utlsFingerprint", JsonPrimitive(node.utlsFingerprint))
+            put("tlsPadding", JsonPrimitive(node.tlsPadding))
+            put(
+                "params",
+                buildJsonObject {
+                    node.params.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
+                }
+            )
+        }
+        file.writeText(json.toString())
+        return file
+    }
+
+    companion object {
+        private const val TAG = "SereinEngineMgr"
+        const val WATCHDOG_DELAY_MS = 200L
+    }
+}
+
+/**
+ * Optional reflection bridge into Go `libcore.aar` (`gomobile bind ./bridge/mobile`).
+ * Allows Serein Android to compile & run cleanly even before `libcore.aar` is built,
+ * while seamlessly activating native Go core as soon as `android/app/libs/libcore.aar` is present.
+ */
+class GoCoreBridgeAdapter {
+
+    private val candidateClasses = listOf(
+        "eu.w0x7ce.serein.core.bridge.SereinCore",
+        "mobile.Mobile",
+        "sereincore.Sereincore"
+    )
+
+    private val resolvedClass: Class<*>? by lazy {
+        candidateClasses.firstNotNullOfOrNull { name ->
+            runCatching { Class.forName(name) }.getOrNull()
+        }
+    }
+
+    fun isAvailable(): Boolean = resolvedClass != null
+
+    fun coreVersion(): String? {
+        val cls = resolvedClass ?: return null
+        return runCatching {
+            val method = cls.methods.firstOrNull { it.name.equals("version", ignoreCase = true) && it.parameterCount == 0 }
+            method?.invoke(null)?.toString()
+        }.getOrNull()
+    }
+
+    fun startCore(tunFd: Int, configJson: String): Result<Unit> = runCatching {
+        val cls = resolvedClass ?: error("libcore.aar not bundled")
+        val method = cls.methods.firstOrNull {
+            (it.name == "start" || it.name == "startTunnel") && it.parameterCount == 2
+        } ?: error("SereinCore start(fd, configJson) entrypoint not found")
+        method.invoke(null, tunFd.toLong(), configJson)
+    }
+
+    fun stopCore() {
+        val cls = resolvedClass ?: return
+        runCatching {
+            val method = cls.methods.firstOrNull {
+                (it.name == "stop" || it.name == "stopTunnel") && it.parameterCount == 0
+            }
+            method?.invoke(null)
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Serein</string>
+    <string name="vpn_service_label">Serein Tunnel Service</string>
+    <string name="vpn_notification_channel_name">Serein VPN Tunnel</string>
+    <string name="vpn_notification_channel_desc">Displays active Serein encrypted tunnel status and quick disconnect control.</string>
+    <string name="vpn_notification_disconnect">Disconnect</string>
+    <string name="tile_subtitle_disconnected">Disconnected</string>
+    <string name="tile_subtitle_connecting">Connecting…</string>
+</resources>
