@@ -1,0 +1,20 @@
+Serein is an open-source, user-configured encrypted network tunnel client and real-time traffic inspector for Android. Bring your own server configurations, connect securely via Android VpnService, and inspect every connection locally with crisp visual analytics.
+
+KEY FEATURES
+
+• Multi-Protocol Support
+Configure and manage VLESS-REALITY, Hysteria2, Shadowsocks, Trojan, WireGuard, AnyTLS, Mieru, and NaiveProxy nodes via URI import, offline QR scanning, clipboard paste, or structured YAML profiles.
+
+• Real-Time Traffic & Connection Inspector
+Go beyond a basic toggle. Serein includes an on-device Data workbench with live throughput waveforms, route and protocol breakdowns, top visited domains, per-app UID attribution, collapsible Domain Tree grouping, relative horizontal Waterfall timelines, starred bookmarks, slow/tracker diagnostics, and a full-screen 3-tab Flow Inspector (Overview, Rules & Actions, Raw JSON).
+
+• Automatic Server Region Detection
+Nodes automatically resolve their server IP to display accurate circular vector country flags and city labels, with a collapsible manual override whenever you want custom labeling.
+
+• Flexible Local Routing & Profiles
+Switch cleanly between Rule, Global, and Direct routing modes. Manage multiple isolated YAML profiles, custom domain/IP/port/app rules, a real-time regex rule sandbox, and per-app split tunneling.
+
+• Privacy-First & Open Source
+Zero ads, zero developer tracking servers, zero remote traffic uploads. All configurations, rules, and live captured flow records stay strictly on your device. Camera permission is optional and processed completely offline for QR scanning. Source code is publicly auditable on GitHub under GPL-3.0.
+
+Note: Serein does not provide any VPN servers or subscription services. You supply and control your own remote endpoints.

@@ -1,0 +1,5 @@
+Initial v1.0.0 release of Serein:
+• Multi-protocol encrypted tunnel client (VLESS-REALITY, Hysteria2, Shadowsocks, Trojan, WireGuard, AnyTLS, Mieru)
+• Real-time on-device Data workbench with waveforms, per-site & per-app breakdowns, Domain Tree, Waterfall timelines, and 3-tab Flow Inspector
+• Automatic GeoIP country flag detection with 27 vector flags & optional manual override
+• Bilingual English & Simplified Chinese UI, 6 themes, offline QR scanner, 16 KB page-size ready

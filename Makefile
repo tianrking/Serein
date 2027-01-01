@@ -1,4 +1,4 @@
-.PHONY: help bootstrap test-core test-android android-debug android-aab verify-16kb verify-core-aar build-core-aar build-engines
+.PHONY: help bootstrap test-core test-android android-debug android-release-apk android-aab release-bundle verify-16kb verify-core-aar build-core-aar build-engines
 
 JAVA_HOME_17 := $(shell [ -d /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ] && echo /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home || echo $(JAVA_HOME))
 ANDROID_API ?= 26
@@ -13,7 +13,9 @@ help:
 	@echo "  make verify-16kb      - Verify 16 KB ELF LOAD alignment on jniLibs/*.so"
 	@echo "  make verify-core-aar  - Verify 16 KB ELF LOAD alignment inside libcore.aar"
 	@echo "  make android-debug    - Build Debug APK"
-	@echo "  make android-aab      - Build Google Play AAB"
+	@echo "  make android-release-apk - Build signed R8 Release APK"
+	@echo "  make android-aab      - Build signed Google Play AAB"
+	@echo "  make release-bundle   - Run tests, 16 KB check, Release APK & AAB"
 
 bootstrap:
 	go install golang.org/x/mobile/cmd/gomobile@latest
@@ -29,8 +31,13 @@ test-android:
 android-debug:
 	cd android && JAVA_HOME="$(JAVA_HOME_17)" ./gradlew assembleDebug
 
+android-release-apk:
+	cd android && JAVA_HOME="$(JAVA_HOME_17)" ./gradlew assembleRelease
+
 android-aab:
 	cd android && JAVA_HOME="$(JAVA_HOME_17)" ./gradlew bundleRelease
+
+release-bundle: test-android verify-16kb android-release-apk android-aab
 
 verify-16kb:
 	bash android/scripts/verify_16kb.sh android/app/src/main/jniLibs

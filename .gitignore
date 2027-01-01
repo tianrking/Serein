@@ -23,6 +23,9 @@ android/captures/
 *.aab
 *.jks
 *.keystore
+keystore.properties
+*.pem
+*.p12
 
 # Logs & Temp
 *.log

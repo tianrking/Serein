@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p ../android/app/libs
           gomobile bind -v -androidapi 26 \
-            -target=android/arm64,android/armeabi-v7a,android/x86_64 \
+            -target=android/arm64 \
             -o ../android/app/libs/libcore.aar \
             ./bridge/mobile
       - name: Verify 16 KB ELF Alignment inside libcore.aar

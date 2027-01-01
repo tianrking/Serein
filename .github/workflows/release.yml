@@ -1,0 +1,115 @@
+name: Serein Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Build Signed Release APK/AAB & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: core/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Go Core Tests
+        working-directory: core
+        run: |
+          go vet ./...
+          go test -race ./...
+          go test -tags with_singbox -race ./router
+
+      - name: Run tun2socks Bridge Tests
+        working-directory: engines/tun2socks
+        run: go test -tags with_gvisor -race ./...
+
+      - name: Build Pure-Go 16 KB/64 KB Aligned Engines
+        run: bash engines/build-purego-engine.sh all
+
+      - name: Verify 16 KB ELF Page Alignment
+        run: bash android/scripts/verify_16kb.sh android/app/src/main/jniLibs
+
+      - name: Run Android JVM Unit Tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest
+
+      - name: Decode Release Keystore (if configured in repository secrets)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SEREIN_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/serein-upload.jks"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SEREIN_KEYSTORE_BASE64 not set; building unsigned release artifacts."
+          fi
+
+      - name: Build Release APK & Google Play AAB
+        working-directory: android
+        env:
+          SEREIN_KEYSTORE_PATH: ${{ steps.signing.outputs.enabled == 'true' && format('{0}/serein-upload.jks', runner.temp) || '' }}
+          SEREIN_KEYSTORE_PASSWORD: ${{ secrets.SEREIN_KEYSTORE_PASSWORD }}
+          SEREIN_KEY_ALIAS: ${{ secrets.SEREIN_KEY_ALIAS }}
+          SEREIN_KEY_PASSWORD: ${{ secrets.SEREIN_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease bundleRelease
+
+      - name: Stage Release Artifacts & Checksums
+        run: |
+          TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          mkdir -p release-dist
+          if [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "release-dist/Serein-${TAG}-arm64-v8a.apk"
+          else
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk "release-dist/Serein-${TAG}-arm64-v8a-unsigned.apk"
+          fi
+          cp android/app/build/outputs/bundle/release/app-release.aab "release-dist/Serein-${TAG}-play.aab"
+          (cd release-dist && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-dist
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: serein-release-${{ github.ref_name }}
+          path: release-dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Serein ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ## Serein ${{ github.ref_name }}
+
+            **English**
+            - Multi-protocol encrypted tunnel client (`VLESS-REALITY`, `Hysteria2`, `Shadowsocks`, `Trojan`, `WireGuard`, `AnyTLS`, `Mieru`)
+            - Real-time on-device **Data** workbench: waveforms, route/protocol splits, per-site & per-app UID attribution, Domain Tree, horizontal Waterfall timelines, and 3-tab Flow Inspector
+            - Automatic GeoIP country flag detection (27 vector flags) with collapsible manual override
+            - Bilingual EN / zh-CN UI, 6 themes, offline QR scanner, Android 15+ 16 KB page-size compliant
+
+            **中文**
+            - 支持多协议加密隧道（`VLESS-REALITY`、`Hysteria2`、`Shadowsocks`、`Trojan`、`WireGuard`、`AnyTLS`、`Mieru`）
+            - 内置本地实时「数据」分析与抓包工作台：波形仪表盘、分流/协议占比、网站与应用真实 UID 归因、域名树、Waterfall 瀑布条及全屏三标签连接透视页
+            - 自动 GeoIP 识别服务器地区与 27 枚高清矢量圆形国旗，支持折叠式手动覆盖
+            - 中英双语、6 套主题、离线扫码导入，全面通过 Android 15+ 16 KB 页对齐检查
+
+            > **Note / 说明**: Verify downloads against `SHA256SUMS.txt`. Zero ads, zero tracking, open-source under GPL-3.0.
+          files: release-dist/*

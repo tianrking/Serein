@@ -20,3 +20,8 @@
 -keep class mobile.** { *; }
 -keep class sereincore.** { *; }
 -keep class go.** { *; }
+
+# Keep VPN service & tile components and ZXing QR encoder/decoder
+-keep class eu.w0x7ce.serein.vpn.** { *; }
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
