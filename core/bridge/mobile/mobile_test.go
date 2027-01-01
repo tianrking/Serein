@@ -131,3 +131,18 @@ rules:
 		t.Fatalf("expected clean Stop and TUN lifecycle, state=%s opened=%v closed=%v", core.GetState(), platform.tunOpened, platform.tunClosed)
 	}
 }
+
+func TestPackageLevelBridgeEntrypoints(t *testing.T) {
+	if Version() == "" {
+		t.Fatalf("Version() must not be empty")
+	}
+	if SupportsTUN() {
+		t.Fatalf("expected SupportsTUN() to be false without a registered real sing-box factory")
+	}
+	if err := Start(12, `{"inbounds":[]}`); err == nil {
+		t.Fatalf("expected Start() to return error when no real sing-box TUN backend is registered")
+	}
+	if err := Stop(); err != nil {
+		t.Fatalf("expected Stop() to be a safe no-op when idle, got: %v", err)
+	}
+}

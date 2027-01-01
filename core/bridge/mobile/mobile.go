@@ -15,7 +15,65 @@ import (
 	"github.com/w0x7ce/serein/core/ir"
 	"github.com/w0x7ce/serein/core/orchestrator"
 	"github.com/w0x7ce/serein/core/registry"
+	"github.com/w0x7ce/serein/core/router"
 )
+
+const coreVersion = "serein-core/0.1.0"
+
+var (
+	staticRuntimeMu sync.Mutex
+	staticRuntime   router.RouterRuntime
+)
+
+// Version returns the semantic identifier of the bound Go core bridge.
+func Version() string {
+	return coreVersion
+}
+
+// SupportsTUN reports whether a real in-process sing-box TUN backend is compiled and registered.
+// Callers must check this before creating an Android VpnService TUN descriptor so traffic is never blackholed.
+func SupportsTUN() bool {
+	return router.HasRealSingBoxFactory()
+}
+
+// Start launches the registered in-process L4 TUN router directly with raw sing-box JSON config.
+// Uses int64 for strict gomobile bind compatibility across Android/iOS targets.
+func Start(tunFD int64, configJSON string) error {
+	if !SupportsTUN() {
+		return fmt.Errorf("in-process sing-box TUN backend is not registered in this build")
+	}
+	if configJSON == "" {
+		return fmt.Errorf("configJSON must not be empty")
+	}
+
+	staticRuntimeMu.Lock()
+	defer staticRuntimeMu.Unlock()
+
+	if staticRuntime != nil {
+		_ = staticRuntime.Stop()
+	}
+	rt := router.NewDefaultRuntime()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := rt.Start(ctx, []byte(configJSON), int(tunFD)); err != nil {
+		return err
+	}
+	staticRuntime = rt
+	return nil
+}
+
+// Stop stops the package-level in-process L4 TUN router started via Start.
+func Stop() error {
+	staticRuntimeMu.Lock()
+	rt := staticRuntime
+	staticRuntime = nil
+	staticRuntimeMu.Unlock()
+
+	if rt == nil {
+		return nil
+	}
+	return rt.Stop()
+}
 
 // PlatformInterface is implemented by Android's SereinVpnService (or iOS NEPacketTunnelProvider)
 // and passed into NewSereinCore so the Go core can request protected sockets, TUN descriptors,

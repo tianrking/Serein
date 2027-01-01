@@ -360,6 +360,20 @@ class GoCoreBridgeAdapter {
 
     fun isAvailable(): Boolean = resolvedClass != null
 
+    /**
+     * Reports whether the loaded `libcore.aar` includes a real registered in-process sing-box TUN backend.
+     * Defaults to `false` for stub/missing bridges so Serein never opens an undrained TUN descriptor.
+     */
+    fun supportsTun(): Boolean {
+        val cls = resolvedClass ?: return false
+        return runCatching {
+            val method = cls.methods.firstOrNull {
+                it.name.equals("supportsTun", ignoreCase = true) && it.parameterCount == 0
+            } ?: return@runCatching false
+            (method.invoke(null) as? Boolean) ?: false
+        }.getOrDefault(false)
+    }
+
     fun coreVersion(): String? {
         val cls = resolvedClass ?: return null
         return runCatching {
@@ -370,10 +384,14 @@ class GoCoreBridgeAdapter {
 
     fun startCore(tunFd: Int, configJson: String): Result<Unit> = runCatching {
         val cls = resolvedClass ?: error("libcore.aar not bundled")
-        val method = cls.methods.firstOrNull {
-            (it.name == "start" || it.name == "startTunnel") && it.parameterCount == 2
+        val method = cls.methods.firstOrNull { m ->
+            (m.name == "start" || m.name == "startTunnel") &&
+                m.parameterCount == 2 &&
+                m.parameterTypes[1] == String::class.java &&
+                (m.parameterTypes[0] == Long::class.javaPrimitiveType || m.parameterTypes[0] == Int::class.javaPrimitiveType)
         } ?: error("SereinCore start(fd, configJson) entrypoint not found")
-        method.invoke(null, tunFd.toLong(), configJson)
+        val fdArg: Any = if (method.parameterTypes[0] == Long::class.javaPrimitiveType) tunFd.toLong() else tunFd
+        method.invoke(null, fdArg, configJson)
     }
 
     fun stopCore() {

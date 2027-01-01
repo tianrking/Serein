@@ -61,6 +61,14 @@ func RegisterSingBoxFactory(factory SingBoxFactory) {
 	singBoxFactory = factory
 }
 
+// HasRealSingBoxFactory reports whether a concrete sing-box v1.14.x backend factory
+// has been registered in this process.
+func HasRealSingBoxFactory() bool {
+	singBoxFactoryMu.RLock()
+	defer singBoxFactoryMu.RUnlock()
+	return singBoxFactory != nil
+}
+
 // SingBoxRuntime adapts github.com/sagernet/sing-box v1.14.x to Serein's L4 RouterRuntime interface.
 type SingBoxRuntime struct {
 	mu          sync.RWMutex
