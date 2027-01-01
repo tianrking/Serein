@@ -1,8 +1,13 @@
 package eu.w0x7ce.serein.ui.qr
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Size as AndroidSize
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,6 +112,17 @@ fun QrScannerScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalSereinStrings.current
     val palette = LocalSereinPalette.current
+    val view = LocalView.current
+
+    // Keep system status bar icons crisp white while the dark full-screen scanner is visible.
+    DisposableEffect(view, palette.isDark) {
+        val activity = view.context.findActivity()
+        val controller = activity?.let { WindowCompat.getInsetsController(it.window, view) }
+        controller?.isAppearanceLightStatusBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !palette.isDark
+        }
+    }
 
     var hasPermission by remember {
         mutableStateOf(
@@ -648,4 +664,10 @@ private fun ScannerGlyphCamera(color: Color, size: androidx.compose.ui.unit.Dp) 
         drawLine(color, Offset(w * 0.59f, h * 0.18f), Offset(w * 0.66f, h * 0.28f), 1.8.dp.toPx(), StrokeCap.Round)
         drawCircle(color = color, radius = w * 0.15f, center = Offset(w * 0.5f, h * 0.56f), style = s)
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

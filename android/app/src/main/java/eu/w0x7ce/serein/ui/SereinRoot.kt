@@ -134,7 +134,6 @@ fun SereinRoot(
                                 onCreateNewNode = { viewModel.pushSubPage(SereinSubPage.NodeEditor(null, isNew = true)) },
                                 onOpenQrScanner = { viewModel.pushSubPage(SereinSubPage.QrScanner) },
                                 onImportClipboard = viewModel::importFromClipboard,
-                                onLoadDemo = viewModel::resetToStarterData,
                                 onExitDemo = viewModel::exitDemoMode,
                                 onToggleTunnel = { viewModel.toggleTunnel(onRequestVpnPermission) },
                                 onSelectRoutingMode = viewModel::setRoutingMode,
@@ -168,15 +167,23 @@ fun SereinRoot(
                                 onToggleRule = viewModel::toggleRuleEnabled
                             )
 
-                            SereinTab.ENGINE -> EngineMonitorScreen(
+                            SereinTab.DATA -> EngineMonitorScreen(
                                 snapshot = snapshot,
                                 tunnelState = tunnelState,
                                 engineManager = viewModel.engineManager,
                                 waveformSamples = uiState.throughputSamples,
-                                onOpenSettings = { viewModel.pushSubPage(SereinSubPage.Settings) },
                                 onSelectConnection = { conn ->
                                     viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
                                 }
+                            )
+
+                            SereinTab.SETTINGS -> SettingsScreen(
+                                settings = snapshot.settings,
+                                onSelectTheme = viewModel::setTheme,
+                                onSelectLanguage = viewModel::setLanguage,
+                                onUpdateSettings = viewModel::updateSettings,
+                                onExportBackup = viewModel::exportBackupToClipboard,
+                                onClearToEmptyState = viewModel::clearToEmptyState
                             )
                         }
                     }
@@ -248,17 +255,6 @@ fun SereinRoot(
                         onToggleBypass = viewModel::togglePerAppBypass,
                         onSetAllBypass = viewModel::setAllPerAppBypass,
                         onRefreshApps = viewModel::refreshInstalledApps
-                    )
-
-                    SereinSubPage.Settings -> SettingsScreen(
-                        settings = snapshot.settings,
-                        onBack = viewModel::popSubPage,
-                        onSelectTheme = viewModel::setTheme,
-                        onSelectLanguage = viewModel::setLanguage,
-                        onUpdateSettings = viewModel::updateSettings,
-                        onExportBackup = viewModel::exportBackupToClipboard,
-                        onResetStarterData = viewModel::resetToStarterData,
-                        onClearToEmptyState = viewModel::clearToEmptyState
                     )
 
                     SereinSubPage.QrScanner -> QrScannerScreen(
@@ -436,7 +432,8 @@ private fun SereinBottomTabBar(
                 val tabLabel = when (tab) {
                     SereinTab.HOME -> strings.tabs.home
                     SereinTab.PROFILES -> strings.tabs.profiles
-                    SereinTab.ENGINE -> strings.tabs.engine
+                    SereinTab.DATA -> strings.tabs.engine
+                    SereinTab.SETTINGS -> strings.tabs.settings
                 }
                 Column(
                     modifier = Modifier
@@ -510,7 +507,7 @@ private fun TabVectorIcon(tab: SereinTab, color: Color, selected: Boolean) {
                 drawPath(fold, color = color, style = stroke)
             }
 
-            SereinTab.ENGINE -> {
+            SereinTab.DATA -> {
                 val path = Path().apply {
                     moveTo(w * 0.08f, h * 0.52f)
                     lineTo(w * 0.26f, h * 0.52f)
@@ -520,6 +517,32 @@ private fun TabVectorIcon(tab: SereinTab, color: Color, selected: Boolean) {
                     lineTo(w * 0.92f, h * 0.52f)
                 }
                 drawPath(path, color = color, style = stroke)
+            }
+
+            SereinTab.SETTINGS -> {
+                // Clean minimalist gear sliders / hex-ring
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val outerR = w * 0.36f
+                drawCircle(color = color, radius = outerR, center = androidx.compose.ui.geometry.Offset(cx, cy), style = stroke)
+                if (selected) {
+                    drawCircle(color = color.copy(alpha = 0.20f), radius = outerR, center = androidx.compose.ui.geometry.Offset(cx, cy))
+                }
+                drawCircle(color = color, radius = w * 0.14f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = stroke)
+                for (i in 0 until 6) {
+                    val rad = (i * 60.0) * Math.PI / 180.0
+                    val sx = cx + (outerR * kotlin.math.cos(rad)).toFloat()
+                    val sy = cy + (outerR * kotlin.math.sin(rad)).toFloat()
+                    val ex = cx + (w * 0.46f * kotlin.math.cos(rad)).toFloat()
+                    val ey = cy + (w * 0.46f * kotlin.math.sin(rad)).toFloat()
+                    drawLine(
+                        color = color,
+                        start = androidx.compose.ui.geometry.Offset(sx, sy),
+                        end = androidx.compose.ui.geometry.Offset(ex, ey),
+                        strokeWidth = (if (selected) 2.2f else 1.9f).dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
         }
     }

@@ -940,6 +940,113 @@ fun SettingBadgeIcon(
 }
 
 /**
+ * Compact 52dp iOS-style translucent top navigation bar shared by all root tabs.
+ * Maximizes screen real estate for nodes, rules, and live data instead of oversized headers.
+ */
+@Composable
+fun CompactTopNavBar(
+    title: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    center: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val palette = LocalSereinPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.card.copy(alpha = 0.94f))
+            .statusBarsPadding()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .padding(horizontal = 14.dp)
+        ) {
+            if (leading != null) {
+                Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                    leading()
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 56.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (center != null) {
+                    center()
+                } else if (title != null) {
+                    Text(
+                        text = title,
+                        color = palette.ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (trailing != null) {
+                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                    trailing()
+                }
+            }
+        }
+        InsetHairline(startIndent = 0.dp)
+    }
+}
+
+/**
+ * Minimalist QR viewfinder icon for the Home top-left 1-tap scanner shortcut.
+ */
+@Composable
+fun QrScanNavIcon(
+    color: Color,
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val s = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val arm = w * 0.24f
+        val pad = w * 0.08f
+        drawPath(Path().apply {
+            moveTo(pad, pad + arm); lineTo(pad, pad); lineTo(pad + arm, pad)
+        }, color, style = s)
+        drawPath(Path().apply {
+            moveTo(w - pad - arm, pad); lineTo(w - pad, pad); lineTo(w - pad, pad + arm)
+        }, color, style = s)
+        drawPath(Path().apply {
+            moveTo(pad, h - pad - arm); lineTo(pad, h - pad); lineTo(pad + arm, h - pad)
+        }, color, style = s)
+        drawPath(Path().apply {
+            moveTo(w - pad - arm, h - pad); lineTo(w - pad, h - pad); lineTo(w - pad, h - pad - arm)
+        }, color, style = s)
+        drawLine(color, Offset(w * 0.26f, h * 0.5f), Offset(w * 0.74f, h * 0.5f), 1.6.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+/**
+ * Minimalist iOS-style circled 'i' disclosure icon (like Shadowrocket node detail button).
+ */
+@Composable
+fun InfoCircleIcon(
+    color: Color = LocalSereinPalette.current.accent,
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawCircle(color = color, radius = w * 0.44f, style = Stroke(width = 1.4.dp.toPx()))
+        drawCircle(color = color, radius = w * 0.065f, center = Offset(w * 0.5f, h * 0.31f))
+        drawLine(color, Offset(w * 0.5f, h * 0.46f), Offset(w * 0.5f, h * 0.71f), 1.5.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+/**
  * Clean Apple-style two-button confirmation modal (used for destructive actions like deleting a profile).
  */
 @Composable

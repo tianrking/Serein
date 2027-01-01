@@ -50,6 +50,7 @@ import eu.w0x7ce.serein.ui.components.AppleCheckmark
 import eu.w0x7ce.serein.ui.components.AppleChevron
 import eu.w0x7ce.serein.ui.components.AppleConfirmDialog
 import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
+import eu.w0x7ce.serein.ui.components.CompactTopNavBar
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
 import eu.w0x7ce.serein.ui.components.SectionHeaderRow
@@ -96,38 +97,10 @@ fun ProfilesScreen(
         overlay + snapshot.globalRules
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        // Large Title Header
-        item(key = "profiles-header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = strings.profiles.subtitle,
-                        color = palette.muted,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = strings.profiles.title,
-                        color = palette.ink,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.5).sp
-                    )
-                }
-
+    Column(modifier = Modifier.fillMaxSize()) {
+        CompactTopNavBar(
+            title = strings.profiles.title,
+            trailing = {
                 Text(
                     text = strings.profiles.importYaml,
                     color = palette.accent,
@@ -139,12 +112,19 @@ fun ProfilesScreen(
                             indication = null,
                             onClick = onOpenImportYaml
                         )
-                        .padding(bottom = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
                 )
             }
-        }
+        )
 
-        // Profiles Inset Grouped Card
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Profiles Inset Grouped Card
         item(key = "profiles-list") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeaderRow(title = strings.profiles.sectionProfiles)
@@ -407,6 +387,7 @@ fun ProfilesScreen(
                 }
             }
         }
+    }
     }
 
     pendingDeleteProfile?.let { target ->

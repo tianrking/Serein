@@ -22,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,10 +42,11 @@ import eu.w0x7ce.serein.model.SereinSettings
 import eu.w0x7ce.serein.model.SereinThemeId
 import eu.w0x7ce.serein.ui.components.AppleCheckmark
 import eu.w0x7ce.serein.ui.components.AppleChevron
+import eu.w0x7ce.serein.ui.components.AppleConfirmDialog
 import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
+import eu.w0x7ce.serein.ui.components.CompactTopNavBar
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
-import eu.w0x7ce.serein.ui.components.PushSubpageTopBar
 import eu.w0x7ce.serein.ui.components.SectionHeaderRow
 import eu.w0x7ce.serein.ui.components.SereinBadgeKind
 import eu.w0x7ce.serein.ui.components.SettingBadgeIcon
@@ -54,12 +57,10 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     settings: SereinSettings,
-    onBack: () -> Unit,
     onSelectTheme: (SereinThemeId) -> Unit,
     onSelectLanguage: (String) -> Unit,
     onUpdateSettings: ((SereinSettings) -> SereinSettings) -> Unit,
     onExportBackup: () -> Unit,
-    onResetStarterData: () -> Unit,
     onClearToEmptyState: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
@@ -76,26 +77,17 @@ fun SettingsScreen(
     val resolvedSystemSpec = remember(systemLocale, registryVersion) {
         SereinStringPackRegistry.resolveSpec(SereinStringPackRegistry.SYSTEM_TAG, systemLocale)
     }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.canvas)
-    ) {
-        PushSubpageTopBar(
-            title = strings.settings.title,
-            cancelLabel = strings.common.back,
-            doneLabel = strings.common.done,
-            onCancel = onBack,
-            onDone = onBack
-        )
+    Column(modifier = Modifier.fillMaxSize()) {
+        CompactTopNavBar(title = strings.settings.title)
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Section 0: Registry-Driven Language Selector
             item {
@@ -382,23 +374,7 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(onClick = onResetStarterData)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.settings.resetStarter,
-                                color = palette.ink,
-                                fontSize = 14.sp
-                            )
-                            AppleChevron()
-                        }
-                        InsetHairline(startIndent = 16.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onClearToEmptyState)
+                                .clickable { showClearConfirm = true }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -406,7 +382,8 @@ fun SettingsScreen(
                             Text(
                                 text = strings.settings.clearEmpty,
                                 color = palette.error,
-                                fontSize = 14.sp
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                         InsetHairline(startIndent = 16.dp)
@@ -432,6 +409,21 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AppleConfirmDialog(
+            title = strings.settings.clearConfirmTitle,
+            body = strings.settings.clearConfirmBody,
+            cancelLabel = strings.common.cancel,
+            confirmLabel = strings.common.delete,
+            destructive = true,
+            onDismiss = { showClearConfirm = false },
+            onConfirm = {
+                showClearConfirm = false
+                onClearToEmptyState()
+            }
+        )
     }
 }
 

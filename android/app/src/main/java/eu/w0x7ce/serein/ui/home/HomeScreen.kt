@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -39,8 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,13 +53,16 @@ import eu.w0x7ce.serein.model.RoutingMode
 import eu.w0x7ce.serein.model.SereinSnapshot
 import eu.w0x7ce.serein.model.YamlProfile
 import eu.w0x7ce.serein.ui.SereinUiState
-import eu.w0x7ce.serein.ui.components.AppleCheckmark
 import eu.w0x7ce.serein.ui.components.AppleChevron
 import eu.w0x7ce.serein.ui.components.AppleSegmentedControl
 import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
 import eu.w0x7ce.serein.ui.components.CircularFlagIcon
+import eu.w0x7ce.serein.ui.components.CompactTopNavBar
+import eu.w0x7ce.serein.ui.components.InfoCircleIcon
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
+import eu.w0x7ce.serein.ui.components.QrScanNavIcon
+import eu.w0x7ce.serein.ui.components.SectionHeaderRow
 import eu.w0x7ce.serein.ui.components.SereinBadgeKind
 import eu.w0x7ce.serein.ui.components.SereinDewdropMark
 import eu.w0x7ce.serein.ui.components.SettingBadgeIcon
@@ -85,7 +85,6 @@ fun HomeScreen(
     onCreateNewNode: () -> Unit,
     onOpenQrScanner: () -> Unit,
     onImportClipboard: () -> Unit,
-    onLoadDemo: () -> Unit,
     onExitDemo: () -> Unit,
     onToggleTunnel: () -> Unit,
     onSelectRoutingMode: (RoutingMode) -> Unit,
@@ -98,186 +97,171 @@ fun HomeScreen(
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
     val isEmptyState = snapshot.profiles.isEmpty() && snapshot.vaultNodes.isEmpty()
+    val serverCount = remember(snapshot, activeProfile) {
+        when {
+            activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> snapshot.vaultNodes.size
+            else -> (activeProfile.nodes + snapshot.vaultNodes.filter { it.id in activeProfile.injectedVaultIds })
+                .distinctBy { it.id }.size
+        }
+    }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
-    ) {
-        // Apple-Style Large Header
-        item(key = "home-header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Compact Shadowrocket-grade Top Nav: 1-tap QR (left) · Profile Switcher (center) · + Add (right)
+        CompactTopNavBar(
+            leading = {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenQrScanner),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onOpenProfileSwitcher
-                            )
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        SereinDewdropMark(size = 15.dp, tint = palette.accent)
-                        Text(
-                            text = when {
-                                isEmptyState -> strings.home.notConfigured
-                                activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> strings.home.pureVaultMode
-                                else -> activeProfile.name
-                            },
-                            color = palette.muted,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    QrScanNavIcon(color = palette.accent, size = 20.dp)
+                }
+            },
+            center = {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onOpenProfileSwitcher
                         )
-                        Text(
-                            text = "▾",
-                            color = palette.muted,
-                            fontSize = 12.sp
-                        )
-                    }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    SereinDewdropMark(size = 15.dp, tint = palette.accent)
                     Text(
-                        text = strings.home.title,
+                        text = when {
+                            isEmptyState -> strings.home.title
+                            activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> strings.home.pureVaultMode
+                            else -> activeProfile.name
+                        },
                         color = palette.ink,
-                        fontSize = 28.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.5).sp
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "▾",
+                        color = palette.muted,
+                        fontSize = 12.sp
                     )
                 }
-
-                // Clean top-right + button
-                Surface(
-                    onClick = onOpenAddSheet,
-                    shape = CircleShape,
-                    color = palette.card,
-                    border = BorderStroke(0.5.dp, palette.cardBorder),
-                    modifier = Modifier.size(36.dp)
+            },
+            trailing = {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenAddSheet),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Canvas(modifier = Modifier.size(14.dp)) {
-                            val stroke = 1.8.dp.toPx()
-                            drawLine(
+                    Canvas(modifier = Modifier.size(16.dp)) {
+                        val s = 2.dp.toPx()
+                        drawLine(palette.accent, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), s, StrokeCap.Round)
+                        drawLine(palette.accent, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), s, StrokeCap.Round)
+                    }
+                }
+            }
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (snapshot.isDemoData) {
+                item(key = "home-demo-banner") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.warning.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                        border = BorderStroke(0.5.dp, palette.warning.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.home.demoBannerText,
                                 color = palette.ink,
-                                start = Offset(size.width / 2f, 0f),
-                                end = Offset(size.width / 2f, size.height),
-                                strokeWidth = stroke,
-                                cap = StrokeCap.Round
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp)
                             )
-                            drawLine(
-                                color = palette.ink,
-                                start = Offset(0f, size.height / 2f),
-                                end = Offset(size.width, size.height / 2f),
-                                strokeWidth = stroke,
-                                cap = StrokeCap.Round
+                            Text(
+                                text = strings.home.exitDemoAction,
+                                color = palette.warning,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable(onClick = onExitDemo)
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Optional Demo Preview Banner (only when user explicitly loaded demo preview)
-        if (snapshot.isDemoData) {
-            item(key = "home-demo-banner") {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.warning.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
-                    border = BorderStroke(0.5.dp, palette.warning.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.home.demoBannerText,
-                            color = palette.ink,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp)
-                        )
-                        Text(
-                            text = strings.home.exitDemoAction,
-                            color = palette.warning,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable(onClick = onExitDemo)
+            // Compact Shadowrocket-Style Primary Control Panel
+            item(key = "home-control-panel") {
+                CompactControlPanel(
+                    tunnelState = tunnelState,
+                    elapsedSeconds = uiState.elapsedSeconds,
+                    selectedNode = selectedNode,
+                    routingMode = snapshot.settings.routingMode,
+                    serverCount = serverCount,
+                    isProbing = uiState.isProbing,
+                    onToggleTunnel = onToggleTunnel,
+                    onSelectRoutingMode = onSelectRoutingMode,
+                    onProbeAll = onProbeAll,
+                    onImportClipboard = onImportClipboard
+                )
+            }
+
+            // Workspace: Clean iOS Add-Server List when empty, or high-density Server List when populated
+            item(key = "home-workspace") {
+                when {
+                    isEmptyState -> {
+                        CleanAddServerList(
+                            onScanQr = onOpenQrScanner,
+                            onImportClipboard = onImportClipboard,
+                            onImportYaml = onOpenImportYaml,
+                            onCreateNode = onCreateNewNode
                         )
                     }
-                }
-            }
-        }
 
-        // Serene Primary Control Card
-        item(key = "home-hero") {
-            PrimaryControlCard(
-                tunnelState = tunnelState,
-                elapsedSeconds = uiState.elapsedSeconds,
-                selectedNode = selectedNode,
-                routingMode = snapshot.settings.routingMode,
-                onToggleTunnel = onToggleTunnel,
-                onSelectRoutingMode = onSelectRoutingMode
-            )
-        }
+                    activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> {
+                        PureVaultWorkspace(
+                            vaultNodes = snapshot.vaultNodes,
+                            selectedNodeId = snapshot.activeVaultNodeId ?: selectedNode?.id,
+                            protocolFilter = uiState.pureProtocolFilter,
+                            onSelectFilter = onSelectPureFilter,
+                            onSelectNode = onSelectNode,
+                            onEditNode = onEditNode
+                        )
+                    }
 
-        // Adaptive Workspace
-        item(key = "home-workspace") {
-            when {
-                isEmptyState -> {
-                    EmptyOnboardingWorkspace(
-                        onImportYaml = onOpenImportYaml,
-                        onCreateNode = onCreateNewNode,
-                        onScanQr = onOpenQrScanner,
-                        onImportClipboard = onImportClipboard,
-                        onLoadDemo = onLoadDemo
-                    )
-                }
-
-                activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> {
-                    PureVaultWorkspace(
-                        vaultNodes = snapshot.vaultNodes,
-                        selectedNodeId = snapshot.activeVaultNodeId ?: selectedNode?.id,
-                        protocolFilter = uiState.pureProtocolFilter,
-                        isProbing = uiState.isProbing,
-                        onSelectFilter = onSelectPureFilter,
-                        onProbeAll = onProbeAll,
-                        onSelectNode = onSelectNode,
-                        onEditNode = onEditNode,
-                        onCreateNode = onCreateNewNode
-                    )
-                }
-
-                else -> {
-                    YamlPolicyWorkspace(
-                        profile = activeProfile,
-                        vaultNodes = snapshot.vaultNodes,
-                        activeGroupKey = uiState.activeGroupKey,
-                        isProbing = uiState.isProbing,
-                        onSelectGroup = onSelectGroup,
-                        onProbeAll = onProbeAll,
-                        onSelectNode = onSelectNode,
-                        onEditNode = onEditNode
-                    )
+                    else -> {
+                        YamlPolicyWorkspace(
+                            profile = activeProfile,
+                            vaultNodes = snapshot.vaultNodes,
+                            activeGroupKey = uiState.activeGroupKey,
+                            onSelectGroup = onSelectGroup,
+                            onSelectNode = onSelectNode,
+                            onEditNode = onEditNode
+                        )
+                    }
                 }
             }
         }
@@ -285,13 +269,17 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PrimaryControlCard(
+private fun CompactControlPanel(
     tunnelState: TunnelRuntimeState,
     elapsedSeconds: Long,
     selectedNode: NodeConfig?,
     routingMode: RoutingMode,
+    serverCount: Int,
+    isProbing: Boolean,
     onToggleTunnel: () -> Unit,
-    onSelectRoutingMode: (RoutingMode) -> Unit
+    onSelectRoutingMode: (RoutingMode) -> Unit,
+    onProbeAll: () -> Unit,
+    onImportClipboard: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
@@ -300,306 +288,276 @@ private fun PrimaryControlCard(
             TunnelStatus.CONNECTED -> palette.success
             TunnelStatus.CONNECTING, TunnelStatus.RECONNECTING -> palette.warning
             TunnelStatus.ERROR -> palette.error
-            TunnelStatus.DISCONNECTED -> palette.muted.copy(alpha = 0.40f)
+            TunnelStatus.DISCONNECTED -> palette.muted.copy(alpha = 0.42f)
         },
-        animationSpec = tween(260),
+        animationSpec = tween(220),
         label = "statusDot"
     )
-
     val pulseAlpha by rememberInfiniteTransition(label = "liveDot").animateFloat(
         initialValue = 0.55f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
         label = "pulse"
     )
-    val cardBorderColor by animateColorAsState(
-        targetValue = if (tunnelState.isConnected) {
-            palette.success.copy(alpha = 0.34f)
-        } else {
-            palette.cardBorder
-        },
-        animationSpec = tween(260),
-        label = "heroBorder"
-    )
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = palette.card,
-        border = BorderStroke(if (tunnelState.isConnected) 0.9.dp else 0.5.dp, cardBorderColor),
-        shadowElevation = if (palette.isDark) 0.dp else 5.dp
-    ) {
-        Box(
+    InsetGroupedCard(cornerRadius = 16.dp) {
+        // Row 1: Primary Toggle + Active Node
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    brush = if (tunnelState.isConnected) {
-                        Brush.radialGradient(
-                            colors = listOf(palette.success.copy(alpha = if (palette.isDark) 0.14f else 0.08f), Color.Transparent),
-                            center = Offset(780f, 40f),
-                            radius = 480f
-                        )
-                    } else {
-                        Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                    }
-                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .alpha(if (tunnelState.isConnected) pulseAlpha else 1f)
-                                    .clip(CircleShape)
-                                    .background(dotColor)
-                            )
-                            Text(
-                                text = strings.tunnel.labelFor(tunnelState.status),
-                                color = if (tunnelState.isConnected) palette.ink else palette.muted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            if (tunnelState.isConnected) {
-                                Text(
-                                    text = formatClock(elapsedSeconds),
-                                    color = palette.muted,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (selectedNode != null) {
-                                CircularFlagIcon(countryCode = selectedNode.countryCode, size = 20.dp)
-                            }
-                            Text(
-                                text = selectedNode?.let { stripFlagEmojis(it.name) } ?: strings.home.noNodeSelected,
-                                color = palette.ink,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        val metaText = remember(selectedNode, tunnelState.isConnected, tunnelState.rxBytesPerSec, strings) {
-                            if (selectedNode == null) {
-                                strings.home.selectNodePrompt
-                            } else {
-                                val latencyStr = formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)
-                                val base = "${selectedNode.protocol.displayName} · $latencyStr"
-                                if (tunnelState.isConnected) {
-                                    val rate = if (tunnelState.rxBytesPerSec > 0L) {
-                                        formatRate(tunnelState.rxBytesPerSec)
-                                    } else {
-                                        "0.0 KB/s"
-                                    }
-                                    "$base · ↓ $rate"
-                                } else {
-                                    base
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = metaText,
-                            color = palette.muted,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    AppleToggleSwitch(
-                        checked = tunnelState.isActive,
-                        onCheckedChange = { onToggleTunnel() },
-                        small = false
-                    )
-                }
-
-                // Quiet 3-Way Segmented Control
+            if (selectedNode != null) {
+                CircularFlagIcon(countryCode = selectedNode.countryCode, size = 28.dp)
+            } else {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 2.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(palette.secondary),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val modes = remember { listOf(RoutingMode.RULE, RoutingMode.GLOBAL, RoutingMode.DIRECT) }
-                    val labels = remember(strings) {
-                        listOf(strings.home.modeRule, strings.home.modeGlobal, strings.home.modeDirect)
-                    }
-                    val selectedIndex = modes.indexOf(routingMode).coerceAtLeast(0)
-                    AppleSegmentedControl(
-                        options = labels,
-                        selectedIndex = selectedIndex,
-                        onSelect = { idx -> onSelectRoutingMode(modes[idx]) }
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
                     )
                 }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (selectedNode != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .alpha(if (tunnelState.isConnected) pulseAlpha else 1f)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                    Text(
+                        text = selectedNode?.let { stripFlagEmojis(it.name) } ?: strings.home.noNodeSelected,
+                        color = palette.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val statusSubline = if (selectedNode == null) {
+                    strings.home.selectNodePrompt
+                } else if (tunnelState.isConnected) {
+                    "${formatClock(elapsedSeconds)} · ↓ ${formatRate(tunnelState.rxBytesPerSec)} · ↑ ${formatRate(tunnelState.txBytesPerSec)}"
+                } else {
+                    "${strings.tunnel.labelFor(tunnelState.status)} · ${selectedNode.protocol.shortBadge} · ${formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)}"
+                }
+
+                Text(
+                    text = statusSubline,
+                    color = if (tunnelState.isConnected) palette.success else palette.muted,
+                    fontSize = 11.sp,
+                    fontFamily = if (tunnelState.isConnected) FontFamily.Monospace else FontFamily.SansSerif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            AppleToggleSwitch(
+                checked = tunnelState.isActive,
+                onCheckedChange = { onToggleTunnel() },
+                small = false
+            )
+        }
+
+        InsetHairline(startIndent = 16.dp)
+
+        // Row 2: Routing Mode
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = strings.home.routingLabel,
+                color = palette.ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+            val modes = remember { listOf(RoutingMode.RULE, RoutingMode.GLOBAL, RoutingMode.DIRECT) }
+            val labels = remember(strings) {
+                listOf(strings.home.modeRule, strings.home.modeGlobal, strings.home.modeDirect)
+            }
+            AppleSegmentedControl(
+                options = labels,
+                selectedIndex = modes.indexOf(routingMode).coerceAtLeast(0),
+                onSelect = { idx -> onSelectRoutingMode(modes[idx]) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        InsetHairline(startIndent = 16.dp)
+
+        // Row 3: Quick Actions (Connectivity Test · Clipboard Import)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clickable(enabled = !isProbing && serverCount > 0, onClick = onProbeAll)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isProbing) strings.home.probing else strings.home.connectivityTest,
+                    color = if (serverCount > 0 && !isProbing) palette.accent else palette.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (serverCount > 0) {
+                    Text(
+                        text = serverCount.toString(),
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(0.5.dp)
+                    .height(22.dp)
+                    .background(palette.hairline)
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(0.75f)
+                    .height(44.dp)
+                    .clickable(onClick = onImportClipboard)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = strings.home.clipboardImportCta,
+                    color = palette.accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
 @Composable
-private fun EmptyOnboardingWorkspace(
-    onImportYaml: () -> Unit,
-    onCreateNode: () -> Unit,
+private fun CleanAddServerList(
     onScanQr: () -> Unit,
     onImportClipboard: () -> Unit,
-    onLoadDemo: () -> Unit
+    onImportYaml: () -> Unit,
+    onCreateNode: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
-    InsetGroupedCard(cornerRadius = 24.dp) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.11f)),
-                contentAlignment = Alignment.Center
-            ) {
-                SereinDewdropMark(size = 32.dp, tint = palette.accent)
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = strings.home.emptyTitle,
-                    color = palette.ink,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = strings.home.emptyBody,
-                    color = palette.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Refined 2x2 Quick-Start Grid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickStartTile(
-                    title = strings.home.importYamlCta,
-                    kind = SereinBadgeKind.YAML_DOC,
-                    tint = palette.accent,
-                    onClick = onImportYaml,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickStartTile(
-                    title = strings.home.scanQrCta,
-                    kind = SereinBadgeKind.QR_CODE,
-                    tint = palette.success,
-                    onClick = onScanQr,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickStartTile(
-                    title = strings.home.clipboardImportCta,
-                    kind = SereinBadgeKind.CLIPBOARD,
-                    tint = palette.warning,
-                    onClick = onImportClipboard,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickStartTile(
-                    title = strings.home.createNodeCta,
-                    kind = SereinBadgeKind.PLUS_NODE,
-                    tint = palette.ink,
-                    onClick = onCreateNode,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Text(
-                text = strings.home.loadDemoCta,
-                color = palette.muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onLoadDemo
-                    )
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeaderRow(title = strings.home.addServerSection)
+        InsetGroupedCard(cornerRadius = 16.dp) {
+            AddServerActionRow(
+                kind = SereinBadgeKind.QR_CODE,
+                tint = palette.success,
+                title = strings.home.scanQrCta,
+                subtitle = strings.sheets.addScanQrSubtitle,
+                onClick = onScanQr
+            )
+            InsetHairline(startIndent = 58.dp)
+            AddServerActionRow(
+                kind = SereinBadgeKind.CLIPBOARD,
+                tint = palette.warning,
+                title = strings.home.clipboardImportCta,
+                subtitle = strings.sheets.addClipboardSubtitle,
+                onClick = onImportClipboard
+            )
+            InsetHairline(startIndent = 58.dp)
+            AddServerActionRow(
+                kind = SereinBadgeKind.YAML_DOC,
+                tint = palette.accent,
+                title = strings.home.importYamlCta,
+                subtitle = strings.sheets.addImportYamlSubtitle,
+                onClick = onImportYaml
+            )
+            InsetHairline(startIndent = 58.dp)
+            AddServerActionRow(
+                kind = SereinBadgeKind.PLUS_NODE,
+                tint = palette.ink,
+                title = strings.home.createNodeCta,
+                subtitle = strings.sheets.addNewNodeSubtitle,
+                onClick = onCreateNode
             )
         }
     }
 }
 
 @Composable
-private fun QuickStartTile(
-    title: String,
+private fun AddServerActionRow(
     kind: SereinBadgeKind,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    tint: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = palette.recessed,
-        border = BorderStroke(0.5.dp, palette.cardBorder),
-        modifier = modifier
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SettingBadgeIcon(kind = kind, tint = tint, size = 32.dp)
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            SettingBadgeIcon(kind = kind, tint = tint, size = 32.dp)
             Text(
                 text = title,
                 color = palette.ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = palette.muted,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
+        AppleChevron(size = 14.dp)
     }
 }
 
@@ -608,14 +566,10 @@ private fun PureVaultWorkspace(
     vaultNodes: List<NodeConfig>,
     selectedNodeId: String?,
     protocolFilter: ProtocolType?,
-    isProbing: Boolean,
     onSelectFilter: (ProtocolType?) -> Unit,
-    onProbeAll: () -> Unit,
     onSelectNode: (String) -> Unit,
-    onEditNode: (String) -> Unit,
-    onCreateNode: () -> Unit
+    onEditNode: (String) -> Unit
 ) {
-    val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
     val availableProtocols = remember(vaultNodes) {
         vaultNodes.map { it.protocol }.distinct()
@@ -626,95 +580,41 @@ private fun PureVaultWorkspace(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        if (availableProtocols.size > 1) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                UnderlineTabItem(
+                FilterPill(
                     label = strings.fmt(strings.home.allCountTemplate, vaultNodes.size),
                     selected = protocolFilter == null,
                     onClick = { onSelectFilter(null) }
                 )
                 availableProtocols.forEach { proto ->
-                    UnderlineTabItem(
-                        label = proto.displayName,
+                    FilterPill(
+                        label = proto.shortBadge,
                         selected = protocolFilter == proto,
                         onClick = { onSelectFilter(proto) }
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = if (isProbing) strings.home.probing else strings.home.probe,
-                color = if (isProbing) palette.muted else palette.accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clickable(
-                        enabled = !isProbing && vaultNodes.isNotEmpty(),
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onProbeAll
-                    )
-                    .padding(vertical = 4.dp)
-            )
+        } else {
+            SectionHeaderRow(title = strings.fmt(strings.home.serverCountTemplate, filteredNodes.size))
         }
 
-        if (filteredNodes.isEmpty()) {
-            InsetGroupedCard {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = strings.home.noVaultNodesTitle,
-                        color = palette.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = strings.home.noVaultNodesBody,
-                        color = palette.muted,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        text = strings.home.newNodeAction,
-                        color = palette.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clickable(onClick = onCreateNode)
-                            .padding(top = 4.dp)
-                    )
-                }
-            }
-        } else {
-            InsetGroupedCard {
-                filteredNodes.forEachIndexed { index, node ->
-                    NodeRow(
-                        node = node,
-                        isSelected = node.id == selectedNodeId,
-                        isInjectedVault = false,
-                        onSelect = { onSelectNode(node.id) },
-                        onEdit = { onEditNode(node.id) }
-                    )
-                    if (index < filteredNodes.lastIndex) {
-                        InsetHairline(startIndent = 60.dp)
-                    }
+        InsetGroupedCard(cornerRadius = 16.dp) {
+            filteredNodes.forEachIndexed { index, node ->
+                CompactServerRow(
+                    node = node,
+                    isSelected = node.id == selectedNodeId,
+                    isInjectedVault = false,
+                    onSelect = { onSelectNode(node.id) },
+                    onEdit = { onEditNode(node.id) }
+                )
+                if (index < filteredNodes.lastIndex) {
+                    InsetHairline(startIndent = 56.dp)
                 }
             }
         }
@@ -726,9 +626,7 @@ private fun YamlPolicyWorkspace(
     profile: YamlProfile,
     vaultNodes: List<NodeConfig>,
     activeGroupKey: String?,
-    isProbing: Boolean,
     onSelectGroup: (String) -> Unit,
-    onProbeAll: () -> Unit,
     onSelectNode: (String) -> Unit,
     onEditNode: (String) -> Unit
 ) {
@@ -745,7 +643,6 @@ private fun YamlPolicyWorkspace(
     val displayNodes: List<NodeConfig> = remember(profile, currentGroup, injectedVault) {
         val byId = (profile.nodes + injectedVault).associateBy { it.id }
         val ordered = mutableListOf<NodeConfig>()
-        // Put injected vault nodes first or in group candidates cleanly
         currentGroup?.candidateNodeIds?.forEach { candidateId ->
             byId[candidateId]?.let { ordered += it }
         }
@@ -760,60 +657,31 @@ private fun YamlPolicyWorkspace(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        if (profile.groups.size > 1) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (profile.groups.isEmpty()) {
-                    UnderlineTabItem(
-                        label = strings.home.allNodes,
-                        selected = true,
-                        onClick = {}
+                profile.groups.forEach { group ->
+                    FilterPill(
+                        label = group.label,
+                        selected = group.key == currentGroup?.key,
+                        onClick = { onSelectGroup(group.key) }
                     )
-                } else {
-                    profile.groups.forEach { group ->
-                        UnderlineTabItem(
-                            label = group.label,
-                            selected = group.key == currentGroup?.key,
-                            onClick = { onSelectGroup(group.key) }
-                        )
-                    }
                 }
             }
-
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = if (isProbing) strings.home.probing else strings.home.probe,
-                color = if (isProbing) palette.muted else palette.accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clickable(
-                        enabled = !isProbing && displayNodes.isNotEmpty(),
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onProbeAll
-                    )
-                    .padding(vertical = 4.dp)
-            )
+        } else {
+            SectionHeaderRow(title = strings.fmt(strings.home.serverCountTemplate, displayNodes.size))
         }
 
-        InsetGroupedCard {
+        InsetGroupedCard(cornerRadius = 16.dp) {
             if (displayNodes.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
+                        .padding(20.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -825,7 +693,7 @@ private fun YamlPolicyWorkspace(
             } else {
                 displayNodes.forEachIndexed { index, node ->
                     val isInjected = node.id in vaultIds && node.id in profile.injectedVaultIds
-                    NodeRow(
+                    CompactServerRow(
                         node = node,
                         isSelected = node.id == currentGroup?.selectedNodeId,
                         isInjectedVault = isInjected,
@@ -833,7 +701,7 @@ private fun YamlPolicyWorkspace(
                         onEdit = { onEditNode(node.id) }
                     )
                     if (index < displayNodes.lastIndex) {
-                        InsetHairline(startIndent = 60.dp)
+                        InsetHairline(startIndent = 56.dp)
                     }
                 }
             }
@@ -842,47 +710,35 @@ private fun YamlPolicyWorkspace(
 }
 
 @Composable
-private fun UnderlineTabItem(
+private fun FilterPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
-    val textColor by animateColorAsState(
-        targetValue = if (selected) palette.ink else palette.muted,
-        animationSpec = tween(160),
-        label = "tabColor"
-    )
-    Column(
-        modifier = Modifier
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) palette.accent else palette.card,
+        border = if (selected) null else BorderStroke(0.5.dp, palette.cardBorder)
     ) {
         Text(
             text = label,
-            color = textColor,
-            fontSize = 13.sp,
+            color = if (selected) palette.onAccent else palette.muted,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
-        )
-        Box(
-            modifier = Modifier
-                .width(if (selected) 20.dp else 0.dp)
-                .height(2.dp)
-                .clip(CircleShape)
-                .background(if (selected) palette.accent else palette.canvas)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
         )
     }
 }
 
+/**
+ * High-density Shadowrocket-style server row with left accent selection bar,
+ * circular vector flag, compact protocol badge, monospace latency, and info disclosure button.
+ */
 @Composable
-private fun NodeRow(
+private fun CompactServerRow(
     node: NodeConfig,
     isSelected: Boolean,
     isInjectedVault: Boolean,
@@ -892,59 +748,74 @@ private fun NodeRow(
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
     val cleanName = remember(node.name) { stripFlagEmojis(node.name) }
-    val subtitle = remember(node.protocol, isInjectedVault, node.relayNodeId, strings) {
-        buildString {
-            append(node.protocol.displayName)
-            if (isInjectedVault) append(" · ${strings.home.badgeInjected}")
-            if (!node.relayNodeId.isNullOrBlank()) append(" · ${strings.home.badgeRelay}")
-        }
-    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
-            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 6.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CircularFlagIcon(countryCode = node.countryCode, size = 32.dp)
+        // Left selection accent bar
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(26.dp)
+                .clip(CircleShape)
+                .background(if (isSelected) palette.accent else palette.card)
+        )
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        CircularFlagIcon(countryCode = node.countryCode, size = 28.dp)
+        Spacer(modifier = Modifier.width(11.dp))
 
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            Text(
+                text = cleanName,
+                color = if (isSelected) palette.accent else palette.ink,
+                fontSize = 15.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = cleanName,
-                    color = palette.ink,
-                    fontSize = 15.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (isSelected) {
-                    AppleCheckmark(color = palette.accent, size = 14.dp)
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = palette.secondary
+                ) {
+                    Text(
+                        text = node.protocol.shortBadge,
+                        color = palette.muted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
                 }
+                Text(
+                    text = buildString {
+                        append(node.host)
+                        if (isInjectedVault) append(" · ${strings.home.badgeInjected}")
+                        if (!node.relayNodeId.isNullOrBlank()) append(" · ${strings.home.badgeRelay}")
+                    },
+                    color = palette.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(
-                text = subtitle,
-                color = palette.muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
         Spacer(modifier = Modifier.width(8.dp))
 
         val latencyColor = when {
-            node.latencyMs == null -> palette.muted.copy(alpha = 0.7f)
+            node.latencyMs == null -> palette.muted.copy(alpha = 0.65f)
             node.latencyMs < 0 -> palette.error
             node.latencyMs <= 120 -> palette.success
             node.latencyMs <= 260 -> palette.warning
@@ -961,36 +832,33 @@ private fun NodeRow(
 
         Box(
             modifier = Modifier
-                .padding(start = 4.dp)
+                .padding(start = 6.dp)
                 .size(32.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onEdit),
             contentAlignment = Alignment.Center
         ) {
-            AppleChevron(size = 15.dp)
+            InfoCircleIcon(color = palette.accent.copy(alpha = 0.85f), size = 19.dp)
         }
     }
 }
 
-private fun formatLatency(latencyMs: Int?, timeoutLabel: String): String = when {
-    latencyMs == null -> "—"
-    latencyMs < 0 -> timeoutLabel
-    else -> "$latencyMs ms"
-}
-
-private fun formatClock(totalSeconds: Long): String {
-    val hrs = totalSeconds / 3600
-    val mins = (totalSeconds % 3600) / 60
-    val secs = totalSeconds % 60
-    return if (hrs > 0) {
-        String.format(Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
-    } else {
-        String.format(Locale.US, "%02d:%02d", mins, secs)
-    }
+private fun formatLatency(ms: Int?, timeoutLabel: String): String = when {
+    ms == null -> "—"
+    ms < 0 -> timeoutLabel
+    else -> "$ms ms"
 }
 
 private fun formatRate(bytesPerSec: Long): String = when {
+    bytesPerSec <= 0L -> "0 B/s"
     bytesPerSec < 1024L -> "$bytesPerSec B/s"
-    bytesPerSec < 1024L * 1024L -> String.format(Locale.US, "%.1f KB/s", bytesPerSec / 1024.0)
+    bytesPerSec < 1024L * 1024L -> String.format(Locale.US, "%.0f KB/s", bytesPerSec / 1024.0)
     else -> String.format(Locale.US, "%.1f MB/s", bytesPerSec / (1024.0 * 1024.0))
+}
+
+private fun formatClock(totalSeconds: Long): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    val s = totalSeconds % 60
+    return String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
 }

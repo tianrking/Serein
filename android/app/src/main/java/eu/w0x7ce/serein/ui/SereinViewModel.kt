@@ -45,7 +45,8 @@ import kotlin.math.sin
 enum class SereinTab {
     HOME,
     PROFILES,
-    ENGINE
+    DATA,
+    SETTINGS
 }
 
 sealed interface SereinSubPage {
@@ -57,7 +58,6 @@ sealed interface SereinSubPage {
     ) : SereinSubPage
     data class YamlEditor(val profileId: String) : SereinSubPage
     data object PerApp : SereinSubPage
-    data object Settings : SereinSubPage
     data object QrScanner : SereinSubPage
 }
 

@@ -54,7 +54,8 @@ data class CommonStrings(
 data class TabStrings(
     val home: String,
     val profiles: String,
-    val engine: String
+    val engine: String,
+    val settings: String
 )
 
 @Immutable
@@ -81,6 +82,10 @@ data class HomeStrings(
     val pureVaultMode: String,
     val noNodeSelected: String,
     val selectNodePrompt: String,
+    val routingLabel: String,
+    val connectivityTest: String,
+    val addServerSection: String,
+    val serverCountTemplate: String,
     val modeRule: String,
     val modeGlobal: String,
     val modeDirect: String,
@@ -264,6 +269,8 @@ data class SettingsStrings(
     val sectionMaintenance: String,
     val resetStarter: String,
     val clearEmpty: String,
+    val clearConfirmTitle: String,
+    val clearConfirmBody: String,
     val complianceTitle: String,
     val complianceSubtitle: String
 )
