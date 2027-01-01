@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.w0x7ce.serein.data.GeoIpResult
 import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProfileType
@@ -64,7 +67,10 @@ import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-private val REGION_CODES = listOf("JP", "US", "HK", "SG", "GB", "DE", "KR", "TW", "NL", "CA", "UN")
+private val REGION_CODES = listOf(
+    "US", "JP", "HK", "SG", "GB", "DE", "KR", "TW", "NL", "CA",
+    "FR", "AU", "CH", "SE", "FI", "IT", "PL", "RU", "IN", "VN", "TH", "TR", "CN", "UN"
+)
 
 @Composable
 fun NodeEditorScreen(
@@ -74,6 +80,7 @@ fun NodeEditorScreen(
     onCancel: () -> Unit,
     onSave: (NodeConfig, Set<String>) -> Unit,
     onProbeDraft: suspend (NodeConfig) -> Int,
+    onDetectRegion: suspend (String) -> GeoIpResult? = { null },
     onCopyShareUri: (NodeConfig) -> Unit,
     onShowQrShare: (NodeConfig) -> Unit = {},
     onDuplicate: (NodeConfig) -> Unit,
@@ -94,8 +101,19 @@ fun NodeEditorScreen(
         mutableStateOf(existingNode?.engineId ?: protocol.defaultEngineId)
     }
     var countryCode by remember(existingNode?.id) {
-        mutableStateOf(existingNode?.countryCode ?: "JP")
+        mutableStateOf(existingNode?.countryCode ?: "UN")
     }
+    var countryManualOverride by remember(existingNode?.id) {
+        mutableStateOf(existingNode?.countryManualOverride ?: false)
+    }
+    var resolvedIp by remember(existingNode?.id) {
+        mutableStateOf(existingNode?.resolvedIp.orEmpty())
+    }
+    var regionLabel by remember(existingNode?.id) {
+        mutableStateOf(existingNode?.regionLabel.orEmpty())
+    }
+    var isDetectingRegion by remember { mutableStateOf(false) }
+    var showManualFlagPicker by remember { mutableStateOf(false) }
     var name by remember(existingNode?.id) {
         mutableStateOf(existingNode?.let { stripFlagEmojis(it.name) } ?: "")
     }
@@ -149,6 +167,20 @@ fun NodeEditorScreen(
     val portInt = portText.toIntOrNull()
     val canSave = host.isNotBlank() && portInt != null && portInt in 1..65535
 
+    LaunchedEffect(existingNode?.id) {
+        if (existingNode != null && !countryManualOverride && existingNode.host.isNotBlank() &&
+            (countryCode.equals("UN", true) || resolvedIp.isBlank())
+        ) {
+            isDetectingRegion = true
+            onDetectRegion(existingNode.host)?.let { geo ->
+                countryCode = geo.countryCode
+                resolvedIp = geo.ip
+                regionLabel = geo.regionLabel
+            }
+            isDetectingRegion = false
+        }
+    }
+
     fun buildDraft(): NodeConfig = NodeConfig(
         id = stableId,
         countryCode = countryCode,
@@ -162,7 +194,10 @@ fun NodeEditorScreen(
         skipCertVerify = skipCertVerify,
         utlsFingerprint = utlsFingerprint,
         tlsPadding = tlsPadding,
-        params = paramsMap.filterValues { it.isNotBlank() }.toMap()
+        params = paramsMap.filterValues { it.isNotBlank() }.toMap(),
+        countryManualOverride = countryManualOverride,
+        resolvedIp = resolvedIp,
+        regionLabel = regionLabel
     )
 
     Column(
@@ -275,47 +310,156 @@ fun NodeEditorScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeaderRow(title = strings.nodeEditor.sectionServer)
                     InsetGroupedCard {
-                        // Circular Flag Region Picker
+                        // Smart IP Auto-Region Card (collapsible manual override)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = strings.nodeEditor.regionFlag,
-                                color = palette.muted,
-                                fontSize = 12.sp
-                            )
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                REGION_CODES.forEach { code ->
-                                    val selected = code == countryCode.uppercase()
-                                    Surface(
-                                        onClick = { countryCode = code },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (selected) palette.accent.copy(alpha = 0.14f) else palette.secondary,
-                                        border = if (selected) BorderStroke(1.dp, palette.accent) else null
+                                CircularFlagIcon(countryCode = countryCode, size = 28.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        Text(
+                                            text = if (isDetectingRegion) {
+                                                strings.nodeEditor.regionDetecting
+                                            } else {
+                                                regionLabel.ifBlank { countryCode }
+                                            },
+                                            color = palette.ink,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(5.dp),
+                                            color = (if (countryManualOverride) palette.warning else palette.accent)
+                                                .copy(alpha = if (palette.isDark) 0.20f else 0.12f)
                                         ) {
-                                            CircularFlagIcon(countryCode = code, size = 18.dp)
                                             Text(
-                                                text = code,
-                                                color = if (selected) palette.accent else palette.ink,
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                                text = if (countryManualOverride) {
+                                                    strings.nodeEditor.regionManualBadge
+                                                } else {
+                                                    strings.nodeEditor.regionAutoBadge
+                                                },
+                                                color = if (countryManualOverride) palette.warning else palette.accent,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
+                                    Text(
+                                        text = resolvedIp.ifBlank { strings.nodeEditor.regionPendingHint },
+                                        color = palette.muted,
+                                        fontSize = 11.sp,
+                                        fontFamily = if (resolvedIp.isNotBlank()) FontFamily.Monospace else FontFamily.SansSerif,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (host.isNotBlank()) {
+                                    Text(
+                                        text = strings.nodeEditor.regionDetectAction,
+                                        color = if (isDetectingRegion) palette.muted else palette.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(enabled = !isDetectingRegion) {
+                                                isDetectingRegion = true
+                                                countryManualOverride = false
+                                                scope.launch {
+                                                    onDetectRegion(host.trim())?.let { geo ->
+                                                        countryCode = geo.countryCode
+                                                        resolvedIp = geo.ip
+                                                        regionLabel = geo.regionLabel
+                                                    }
+                                                    isDetectingRegion = false
+                                                }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (showManualFlagPicker) strings.common.hide else strings.nodeEditor.regionOverrideAction,
+                                    color = palette.muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { showManualFlagPicker = !showManualFlagPicker }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            if (showManualFlagPicker) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    REGION_CODES.forEach { code ->
+                                        val selected = code == countryCode.uppercase()
+                                        Surface(
+                                            onClick = {
+                                                countryCode = code
+                                                countryManualOverride = true
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) palette.accent.copy(alpha = 0.14f) else palette.secondary,
+                                            border = if (selected) BorderStroke(1.dp, palette.accent) else null
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                CircularFlagIcon(countryCode = code, size = 16.dp)
+                                                Text(
+                                                    text = code,
+                                                    color = if (selected) palette.accent else palette.ink,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (countryManualOverride && host.isNotBlank()) {
+                                    Text(
+                                        text = strings.nodeEditor.regionResetAuto,
+                                        color = palette.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.clickable {
+                                            countryManualOverride = false
+                                            isDetectingRegion = true
+                                            scope.launch {
+                                                onDetectRegion(host.trim())?.let { geo ->
+                                                    countryCode = geo.countryCode
+                                                    resolvedIp = geo.ip
+                                                    regionLabel = geo.regionLabel
+                                                }
+                                                isDetectingRegion = false
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -359,6 +503,17 @@ fun NodeEditorScreen(
                                 .clickable(enabled = canSave && !isTestingConnectivity) {
                                     isTestingConnectivity = true
                                     scope.launch {
+                                        if (!countryManualOverride && (countryCode.equals("UN", true) || resolvedIp.isBlank())) {
+                                            launch {
+                                                isDetectingRegion = true
+                                                onDetectRegion(host.trim())?.let { geo ->
+                                                    countryCode = geo.countryCode
+                                                    resolvedIp = geo.ip
+                                                    regionLabel = geo.regionLabel
+                                                }
+                                                isDetectingRegion = false
+                                            }
+                                        }
                                         probeResultMs = onProbeDraft(buildDraft())
                                         isTestingConnectivity = false
                                     }

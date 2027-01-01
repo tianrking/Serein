@@ -66,6 +66,7 @@ import eu.w0x7ce.serein.ui.editor.NodeEditorScreen
 import eu.w0x7ce.serein.ui.editor.RuleEditorScreen
 import eu.w0x7ce.serein.ui.editor.YamlEditorScreen
 import eu.w0x7ce.serein.ui.engine.EngineMonitorScreen
+import eu.w0x7ce.serein.ui.engine.FlowDetailScreen
 import eu.w0x7ce.serein.ui.home.HomeScreen
 import eu.w0x7ce.serein.ui.profiles.ProfilesScreen
 import eu.w0x7ce.serein.ui.qr.NodeQrShareSheetContent
@@ -182,6 +183,10 @@ fun SereinRoot(
                                 onSelectConnection = { conn ->
                                     viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
                                 },
+                                onInspectFlow = { conn ->
+                                    viewModel.pushSubPage(SereinSubPage.FlowDetail(conn.id, conn))
+                                },
+                                onToggleFlowStar = viewModel::toggleFlowStar,
                                 onSelectApp = { app ->
                                     viewModel.openSheet(SereinSheet.AppTrafficDetail(app))
                                 }
@@ -223,6 +228,7 @@ fun SereinRoot(
                             onCancel = viewModel::popSubPage,
                             onSave = viewModel::saveNode,
                             onProbeDraft = viewModel::probeSingleNode,
+                            onDetectRegion = viewModel::detectNodeRegion,
                             onCopyShareUri = viewModel::copyNodeShareUri,
                             onShowQrShare = { node -> viewModel.openSheet(SereinSheet.NodeQrShare(node)) },
                             onDuplicate = viewModel::duplicateNode,
@@ -257,6 +263,63 @@ fun SereinRoot(
                                 viewModel.popSubPage()
                             }
                         }
+                    }
+
+                    is SereinSubPage.FlowDetail -> {
+                        val liveFlow = tunnelState.capturedFlows
+                            .firstOrNull { it.id == page.flowId }
+                            ?: page.fallbackFlow
+                        val isStarred = liveFlow.id in tunnelState.starredFlowIds
+                        val isBypassed = snapshot.perAppItems
+                            .firstOrNull { it.packageName == liveFlow.packageName }
+                            ?.directBypass == true
+                        FlowDetailScreen(
+                            flow = liveFlow,
+                            isStarred = isStarred,
+                            isAppBypassed = isBypassed,
+                            activeProfile = activeProfile,
+                            onBack = viewModel::popSubPage,
+                            onToggleStar = { viewModel.toggleFlowStar(liveFlow.id) },
+                            onCopyHost = {
+                                val clean = liveFlow.host.substringBefore(":")
+                                viewModel.copyTextWithToast("Host", clean, clean)
+                            },
+                            onCopyIp = {
+                                val ip = liveFlow.destinationIp.ifBlank { liveFlow.host.substringBefore(":") }
+                                viewModel.copyTextWithToast("IP", ip, ip)
+                            },
+                            onCopyJson = {
+                                val raw = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.exportSingleFlowPrettyJson(liveFlow)
+                                viewModel.copyTextWithToast("Flow JSON", raw, "JSON")
+                            },
+                            onCopyCsvRow = {
+                                val csv = eu.w0x7ce.serein.core.TrafficAnalyticsTracker.exportReportCsv(listOf(liveFlow))
+                                viewModel.copyTextWithToast("Flow CSV", csv, "CSV")
+                            },
+                            onCreateRule = { ruleType, target ->
+                                viewModel.saveQuickRuleForHost(
+                                    host = liveFlow.host,
+                                    ruleType = ruleType,
+                                    target = target,
+                                    noteSource = liveFlow.appName
+                                )
+                            },
+                            onToggleAppBypass = {
+                                viewModel.togglePerAppBypassFromInspector(liveFlow.packageName, liveFlow.appName)
+                            },
+                            onPivotHost = {
+                                val clean = liveFlow.host.substringBefore(":")
+                                viewModel.popSubPage()
+                                viewModel.pivotToCapture(domainQuery = clean)
+                            },
+                            onPivotApp = {
+                                viewModel.popSubPage()
+                                viewModel.pivotToCapture(
+                                    appPackage = liveFlow.packageName,
+                                    appLabel = liveFlow.appName
+                                )
+                            }
+                        )
                     }
 
                     SereinSubPage.PerApp -> PerAppScreen(

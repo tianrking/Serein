@@ -6,6 +6,7 @@ import eu.w0x7ce.serein.model.ProtocolBreakdownStat
 import eu.w0x7ce.serein.model.RouteBreakdownStat
 import eu.w0x7ce.serein.model.SiteTrafficStat
 import eu.w0x7ce.serein.model.TrafficInsights
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -412,6 +413,8 @@ class TrafficAnalyticsTracker(
 
         private val IPV4_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
         private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+        private val TIME_MS_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
+        private val prettyJson = Json { prettyPrint = true }
         private val TRACKER_SUBSTRINGS = listOf(
             "doubleclick",
             "googlesyndication",
@@ -459,6 +462,15 @@ class TrafficAnalyticsTracker(
         fun formatTimeOfDay(epochMs: Long): String = runCatching {
             Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(TIME_FMT)
         }.getOrDefault("--:--:--")
+
+        fun formatTimeOfDayWithMillis(epochMs: Long): String = runCatching {
+            Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(TIME_MS_FMT)
+        }.getOrDefault("--:--:--.---")
+
+        fun exportSingleFlowPrettyJson(flow: LiveConnection): String {
+            val elem = prettyJson.parseToJsonElement(exportSingleFlowJson(flow))
+            return prettyJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), elem)
+        }
 
         fun exportSingleFlowJson(flow: LiveConnection): String = buildJsonObject {
             put("id", flow.id)

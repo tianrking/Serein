@@ -76,6 +76,9 @@ class SereinRepository(private val context: Context) {
 
     init {
         scope.launch {
+            resolveAndUpdateNodeGeoIp()
+        }
+        scope.launch {
             syncPreferencesFromSnapshot(_snapshot.value)
             refreshInstalledAppsInternal()
         }
@@ -186,6 +189,7 @@ class SereinRepository(private val context: Context) {
                 profiles = current.profiles + profile
             )
         }
+        refreshMissingNodeGeoIpAsync(profile.nodes.map { it.id })
         return Result.success(profile)
     }
 
@@ -303,6 +307,9 @@ class SereinRepository(private val context: Context) {
                 activeVaultNodeId = nextVaultSelected
             )
         }
+        if (!node.countryManualOverride && (node.countryCode.equals("UN", true) || node.resolvedIp.isBlank())) {
+            refreshMissingNodeGeoIpAsync(listOf(node.id))
+        }
     }
 
     fun importNodesFromUriText(rawText: String): List<NodeConfig> {
@@ -315,6 +322,7 @@ class SereinRepository(private val context: Context) {
                 activeVaultNodeId = current.activeVaultNodeId ?: parsed.first().id
             )
         }
+        refreshMissingNodeGeoIpAsync(parsed.map { it.id })
         return parsed
     }
 
@@ -544,6 +552,59 @@ class SereinRepository(private val context: Context) {
     fun setRoutingMode(mode: RoutingMode) = updateSettings { it.copy(routingMode = mode) }
 
     fun acceptVpnConsent() = updateSettings { it.copy(vpnConsentAccepted = true) }
+
+    // endregion
+
+    // region GeoIP Auto Flag Detection
+
+    suspend fun detectRegionForHost(host: String): GeoIpResult? =
+        NodeGeoIpResolver.resolveHost(host)
+
+    fun refreshMissingNodeGeoIpAsync(targetIds: Collection<String>? = null) {
+        scope.launch {
+            resolveAndUpdateNodeGeoIp(targetIds)
+        }
+    }
+
+    suspend fun resolveAndUpdateNodeGeoIp(targetIds: Collection<String>? = null) = coroutineScope {
+        val filterSet = targetIds?.toSet()
+        val candidates = allKnownNodes(_snapshot.value).filter { node ->
+            !node.countryManualOverride &&
+                node.host.isNotBlank() &&
+                (filterSet == null || node.id in filterSet) &&
+                (node.countryCode.equals("UN", true) || node.resolvedIp.isBlank())
+        }.take(12)
+        if (candidates.isEmpty()) return@coroutineScope
+
+        val resolvedMap = candidates.map { node ->
+            async(Dispatchers.IO) {
+                NodeGeoIpResolver.resolveHost(node.host)?.let { node.id to it }
+            }
+        }.awaitAll().filterNotNull().toMap()
+
+        if (resolvedMap.isEmpty()) return@coroutineScope
+
+        mutate { current ->
+            val applyGeo: (NodeConfig) -> NodeConfig = { node ->
+                val geo = resolvedMap[node.id]
+                if (geo != null && !node.countryManualOverride) {
+                    node.copy(
+                        countryCode = geo.countryCode,
+                        resolvedIp = geo.ip,
+                        regionLabel = geo.regionLabel
+                    )
+                } else {
+                    node
+                }
+            }
+            current.copy(
+                vaultNodes = current.vaultNodes.map(applyGeo),
+                profiles = current.profiles.map { profile ->
+                    profile.copy(nodes = profile.nodes.map(applyGeo))
+                }
+            )
+        }
+    }
 
     // endregion
 

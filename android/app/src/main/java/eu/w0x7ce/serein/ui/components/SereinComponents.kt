@@ -82,8 +82,8 @@ fun stripFlagEmojis(raw: String): String {
 }
 
 /**
- * Crisp Compose Canvas circular vector flags for JP, US, HK, SG, UK/GB, DE, KR, TW, NL, CA
- * with clean monogram disk fallback for other codes, framed with a delicate 0.5.dp ring.
+ * Crisp Compose Canvas circular vector flags for 27 common regions with clean monogram disk
+ * fallback for other ISO codes, framed with a delicate 0.5.dp ring.
  */
 @Composable
 fun CircularFlagIcon(
@@ -98,7 +98,11 @@ fun CircularFlagIcon(
             else -> c.take(2).ifEmpty { "UN" }
         }
     }
-    val supported = normalized in setOf("JP", "US", "HK", "SG", "GB", "DE", "KR", "TW", "NL", "CA")
+    val supported = normalized in setOf(
+        "JP", "US", "HK", "SG", "GB", "DE", "KR", "TW", "NL", "CA",
+        "FR", "IT", "RU", "BE", "IE", "PL", "ID", "UA", "CH", "SE",
+        "FI", "VN", "TH", "CN", "TR", "IN", "AU"
+    )
 
     Box(
         modifier = modifier
@@ -120,6 +124,23 @@ fun CircularFlagIcon(
                     "TW" -> drawFlagTW()
                     "NL" -> drawFlagNL()
                     "CA" -> drawFlagCA()
+                    "FR" -> drawVTricolor(Color(0xFF0055A4), Color(0xFFFFFFFF), Color(0xFFEF4135))
+                    "IT" -> drawVTricolor(Color(0xFF009246), Color(0xFFFFFFFF), Color(0xFFCE2B37))
+                    "BE" -> drawVTricolor(Color(0xFF151515), Color(0xFFFDDA24), Color(0xFFEF3340))
+                    "IE" -> drawVTricolor(Color(0xFF169B62), Color(0xFFFFFFFF), Color(0xFFFF883E))
+                    "RU" -> drawHTricolor(Color(0xFFFFFFFF), Color(0xFF0039A6), Color(0xFFD52B1E))
+                    "PL" -> drawHBicolor(Color(0xFFFFFFFF), Color(0xFFDC143C))
+                    "ID" -> drawHBicolor(Color(0xFFFF0000), Color(0xFFFFFFFF))
+                    "UA" -> drawHBicolor(Color(0xFF0057B7), Color(0xFFFFD700))
+                    "CH" -> drawFlagCH()
+                    "SE" -> drawNordicCross(Color(0xFF006AA7), Color(0xFFFECC00))
+                    "FI" -> drawNordicCross(Color(0xFFFFFFFF), Color(0xFF003580))
+                    "VN" -> drawFlagSolidStar(Color(0xFFDA251D), Color(0xFFFFFF00))
+                    "TH" -> drawFlagTH()
+                    "CN" -> drawFlagCN()
+                    "TR" -> drawFlagTR()
+                    "IN" -> drawFlagIN()
+                    "AU" -> drawFlagAU()
                 }
             }
         } else {
@@ -343,6 +364,98 @@ private fun DrawScope.drawFlagCA() {
         close()
     }
     drawPath(path, Color(0xFFD80621))
+}
+
+private fun DrawScope.drawVTricolor(left: Color, mid: Color, right: Color) {
+    val w = size.width / 3f
+    drawRect(left, Offset(0f, 0f), Size(w + 0.5f, size.height))
+    drawRect(mid, Offset(w, 0f), Size(w + 0.5f, size.height))
+    drawRect(right, Offset(w * 2f, 0f), Size(w + 0.5f, size.height))
+}
+
+private fun DrawScope.drawHTricolor(top: Color, mid: Color, bottom: Color) {
+    val h = size.height / 3f
+    drawRect(top, Offset(0f, 0f), Size(size.width, h + 0.5f))
+    drawRect(mid, Offset(0f, h), Size(size.width, h + 0.5f))
+    drawRect(bottom, Offset(0f, h * 2f), Size(size.width, h + 0.5f))
+}
+
+private fun DrawScope.drawHBicolor(top: Color, bottom: Color) {
+    val h = size.height / 2f
+    drawRect(top, Offset(0f, 0f), Size(size.width, h + 0.5f))
+    drawRect(bottom, Offset(0f, h), Size(size.width, h + 0.5f))
+}
+
+private fun DrawScope.drawFlagCH() {
+    drawRect(Color(0xFFFF0000))
+    val bar = size.minDimension * 0.19f
+    val half = size.minDimension * 0.28f
+    drawLine(Color.White, Offset(center.x - half, center.y), Offset(center.x + half, center.y), bar)
+    drawLine(Color.White, Offset(center.x, center.y - half), Offset(center.x, center.y + half), bar)
+}
+
+private fun DrawScope.drawNordicCross(bg: Color, cross: Color) {
+    drawRect(bg)
+    val w = size.minDimension * 0.19f
+    drawLine(cross, Offset(size.width * 0.36f, 0f), Offset(size.width * 0.36f, size.height), w)
+    drawLine(cross, Offset(0f, center.y), Offset(size.width, center.y), w)
+}
+
+private fun DrawScope.drawFlagSolidStar(bg: Color, starColor: Color) {
+    drawRect(bg)
+    drawCircle(starColor, radius = size.minDimension * 0.18f, center = center)
+}
+
+private fun DrawScope.drawFlagTH() {
+    val h = size.height / 6f
+    drawRect(Color(0xFFA51931), Offset(0f, 0f), Size(size.width, h + 0.5f))
+    drawRect(Color(0xFFF4F5F8), Offset(0f, h), Size(size.width, h + 0.5f))
+    drawRect(Color(0xFF2D2A4A), Offset(0f, h * 2f), Size(size.width, h * 2f + 0.5f))
+    drawRect(Color(0xFFF4F5F8), Offset(0f, h * 4f), Size(size.width, h + 0.5f))
+    drawRect(Color(0xFFA51931), Offset(0f, h * 5f), Size(size.width, h + 0.5f))
+}
+
+private fun DrawScope.drawFlagCN() {
+    drawRect(Color(0xFFDE2910))
+    val starColor = Color(0xFFFFDE00)
+    drawCircle(starColor, radius = size.minDimension * 0.12f, center = Offset(size.width * 0.28f, size.height * 0.30f))
+    val smallR = size.minDimension * 0.036f
+    drawCircle(starColor, smallR, Offset(size.width * 0.45f, size.height * 0.18f))
+    drawCircle(starColor, smallR, Offset(size.width * 0.52f, size.height * 0.26f))
+    drawCircle(starColor, smallR, Offset(size.width * 0.52f, size.height * 0.37f))
+    drawCircle(starColor, smallR, Offset(size.width * 0.45f, size.height * 0.45f))
+}
+
+private fun DrawScope.drawFlagTR() {
+    drawRect(Color(0xFFE30A17))
+    val c = Offset(size.width * 0.43f, center.y)
+    val r = size.minDimension * 0.22f
+    drawCircle(Color.White, r, c)
+    drawCircle(Color(0xFFE30A17), r * 0.80f, Offset(c.x + r * 0.30f, c.y))
+    drawCircle(Color.White, size.minDimension * 0.07f, Offset(size.width * 0.67f, center.y))
+}
+
+private fun DrawScope.drawFlagIN() {
+    drawHTricolor(Color(0xFFFF9933), Color(0xFFFFFFFF), Color(0xFF138808))
+    drawCircle(Color(0xFF000080), radius = size.minDimension * 0.11f, center = center, style = Stroke(width = size.minDimension * 0.03f))
+}
+
+private fun DrawScope.drawFlagAU() {
+    drawRect(Color(0xFF00008B))
+    val cw = size.width * 0.5f
+    val ch = size.height * 0.5f
+    drawLine(Color.White, Offset(0f, 0f), Offset(cw, ch), size.minDimension * 0.08f)
+    drawLine(Color.White, Offset(cw, 0f), Offset(0f, ch), size.minDimension * 0.08f)
+    drawLine(Color.White, Offset(cw / 2f, 0f), Offset(cw / 2f, ch), size.minDimension * 0.12f)
+    drawLine(Color.White, Offset(0f, ch / 2f), Offset(cw, ch / 2f), size.minDimension * 0.12f)
+    drawLine(Color(0xFFFF0000), Offset(cw / 2f, 0f), Offset(cw / 2f, ch), size.minDimension * 0.06f)
+    drawLine(Color(0xFFFF0000), Offset(0f, ch / 2f), Offset(cw, ch / 2f), size.minDimension * 0.06f)
+    val starR = size.minDimension * 0.045f
+    drawCircle(Color.White, starR * 1.4f, Offset(size.width * 0.25f, size.height * 0.72f))
+    drawCircle(Color.White, starR, Offset(size.width * 0.75f, size.height * 0.30f))
+    drawCircle(Color.White, starR, Offset(size.width * 0.82f, size.height * 0.52f))
+    drawCircle(Color.White, starR, Offset(size.width * 0.70f, size.height * 0.72f))
+    drawCircle(Color.White, starR, Offset(size.width * 0.63f, size.height * 0.48f))
 }
 
 /**

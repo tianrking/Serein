@@ -59,6 +59,7 @@ sealed interface SereinSubPage {
         val isNew: Boolean = ruleId == null
     ) : SereinSubPage
     data class YamlEditor(val profileId: String) : SereinSubPage
+    data class FlowDetail(val flowId: String, val fallbackFlow: LiveConnection) : SereinSubPage
     data object PerApp : SereinSubPage
     data object QrScanner : SereinSubPage
 }
@@ -164,6 +165,13 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleCapturePaused() {
         TunnelStateBus.toggleCapturePaused()
     }
+
+    fun toggleFlowStar(flowId: String) {
+        TunnelStateBus.toggleFlowStar(flowId)
+    }
+
+    suspend fun detectNodeRegion(host: String): eu.w0x7ce.serein.data.GeoIpResult? =
+        repository.detectRegionForHost(host)
 
     fun clearCapturedTraffic() {
         TunnelStateBus.clearCapturedTraffic()
@@ -440,6 +448,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         if (_uiState.value.isProbing) return
         viewModelScope.launch {
             _uiState.update { it.copy(isProbing = true) }
+            repository.refreshMissingNodeGeoIpAsync()
             val results = repository.probeAllActiveNodes()
             val reachable = results.values.count { it > 0 }
             _uiState.update { it.copy(isProbing = false) }
@@ -713,17 +722,33 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveQuickRuleForConnection(connection: LiveConnection, target: String) {
-        val strings = currentStrings()
         val cleanHost = connection.host.substringBefore(":").trim()
+        saveQuickRuleForHost(
+            host = cleanHost.ifEmpty { connection.host },
+            ruleType = RuleType.DOMAIN_SUFFIX,
+            target = target,
+            noteSource = connection.appName
+        )
+        dismissSheet()
+    }
+
+    fun saveQuickRuleForHost(
+        host: String,
+        ruleType: RuleType,
+        target: String,
+        noteSource: String
+    ) {
+        val strings = currentStrings()
+        val cleanHost = host.substringBefore(":").trim()
         val rule = RoutingRule(
             id = "ovl-${UUID.randomUUID().toString().take(8)}",
-            type = RuleType.DOMAIN_SUFFIX,
-            pattern = cleanHost.ifEmpty { connection.host },
+            type = ruleType,
+            pattern = cleanHost.ifEmpty { host },
             target = target,
             enabled = true,
             isGlobal = false,
             priorityTop = true,
-            note = strings.fmt(strings.toasts.quickRuleNoteTemplate, connection.appName)
+            note = strings.fmt(strings.toasts.quickRuleNoteTemplate, noteSource)
         )
         val profile = repository.activeProfile()
         if (profile != null && profile.type == ProfileType.YAML) {
@@ -731,7 +756,6 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             repository.upsertGlobalRule(rule.copy(isGlobal = true))
         }
-        dismissSheet()
         showToast(strings.fmt(strings.toasts.quickRuleAddedTemplate, cleanHost, target))
     }
 

@@ -80,7 +80,10 @@ data class NodeConfig(
     val skipCertVerify: Boolean = false,
     val utlsFingerprint: String = "chrome",
     val tlsPadding: String = "balanced",
-    val params: Map<String, String> = emptyMap()
+    val params: Map<String, String> = emptyMap(),
+    val countryManualOverride: Boolean = false,
+    val resolvedIp: String = "",
+    val regionLabel: String = ""
 )
 
 @Serializable

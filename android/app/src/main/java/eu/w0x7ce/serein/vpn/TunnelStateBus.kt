@@ -47,6 +47,7 @@ data class TunnelRuntimeState(
     val insights: TrafficInsights = TrafficInsights(),
     val totalRequestsCaptured: Int = 0,
     val capturePaused: Boolean = false,
+    val starredFlowIds: Set<String> = emptySet(),
     val watchdogRestarts: Int = 0,
     val errorMessage: String? = null,
     val usingNativeCore: Boolean = false,
@@ -79,6 +80,17 @@ object TunnelStateBus {
         _state.update { it.copy(capturePaused = !it.capturePaused) }
     }
 
+    fun toggleFlowStar(flowId: String) {
+        _state.update { current ->
+            val next = if (flowId in current.starredFlowIds) {
+                current.starredFlowIds - flowId
+            } else {
+                current.starredFlowIds + flowId
+            }
+            current.copy(starredFlowIds = next)
+        }
+    }
+
     fun clearCapturedTraffic() {
         analyticsTracker.clear()
         _state.update {
@@ -93,7 +105,8 @@ object TunnelStateBus {
                 routeBreakdown = emptyList(),
                 protocolBreakdown = emptyList(),
                 insights = TrafficInsights(),
-                totalRequestsCaptured = 0
+                totalRequestsCaptured = 0,
+                starredFlowIds = emptySet()
             )
         }
     }
