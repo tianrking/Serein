@@ -421,13 +421,18 @@ private fun SereinBottomTabBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(60.dp)
+                .height(64.dp)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SereinTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val color = if (selected) palette.accent else palette.muted
+                val pillColor = if (selected) {
+                    palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.12f)
+                } else {
+                    Color.Transparent
+                }
                 val tabLabel = when (tab) {
                     SereinTab.HOME -> strings.tabs.home
                     SereinTab.PROFILES -> strings.tabs.profiles
@@ -440,11 +445,19 @@ private fun SereinBottomTabBar(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { onSelectTab(tab) }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    TabVectorIcon(tab = tab, color = color)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(pillColor)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TabVectorIcon(tab = tab, color = color, selected = selected)
+                    }
                     Text(
                         text = tabLabel,
                         color = color,
@@ -458,14 +471,13 @@ private fun SereinBottomTabBar(
 }
 
 @Composable
-private fun TabVectorIcon(tab: SereinTab, color: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val stroke = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+private fun TabVectorIcon(tab: SereinTab, color: Color, selected: Boolean) {
+    Canvas(modifier = Modifier.size(21.dp)) {
+        val stroke = Stroke(width = (if (selected) 1.95f else 1.65f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val w = size.width
         val h = size.height
         when (tab) {
             SereinTab.HOME -> {
-                // Clean minimalist shield
                 val path = Path().apply {
                     moveTo(w * 0.5f, h * 0.10f)
                     lineTo(w * 0.84f, h * 0.24f)
@@ -475,11 +487,11 @@ private fun TabVectorIcon(tab: SereinTab, color: Color) {
                     lineTo(w * 0.16f, h * 0.24f)
                     close()
                 }
+                if (selected) drawPath(path, color = color.copy(alpha = 0.18f))
                 drawPath(path, color = color, style = stroke)
             }
 
             SereinTab.PROFILES -> {
-                // Minimalist folded document
                 val path = Path().apply {
                     moveTo(w * 0.24f, h * 0.12f)
                     lineTo(w * 0.62f, h * 0.12f)
@@ -488,6 +500,7 @@ private fun TabVectorIcon(tab: SereinTab, color: Color) {
                     lineTo(w * 0.24f, h * 0.88f)
                     close()
                 }
+                if (selected) drawPath(path, color = color.copy(alpha = 0.18f))
                 drawPath(path, color = color, style = stroke)
                 val fold = Path().apply {
                     moveTo(w * 0.60f, h * 0.12f)
@@ -498,7 +511,6 @@ private fun TabVectorIcon(tab: SereinTab, color: Color) {
             }
 
             SereinTab.ENGINE -> {
-                // Minimalist activity pulse line
                 val path = Path().apply {
                     moveTo(w * 0.08f, h * 0.52f)
                     lineTo(w * 0.26f, h * 0.52f)

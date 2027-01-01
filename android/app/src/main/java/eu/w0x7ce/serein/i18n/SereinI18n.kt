@@ -121,6 +121,8 @@ data class ProfilesStrings(
     val actionRefresh: String,
     val actionSource: String,
     val actionDelete: String,
+    val deleteConfirmTitle: String,
+    val deleteConfirmBodyTemplate: String,
     val sectionTools: String,
     val perAppProxy: String,
     val directCountTemplate: String,
@@ -462,6 +464,7 @@ data class ModelLabelStrings(
     val engineKindInProcess: String,
     val engineKindOutOfProcess: String,
     val engineKindPlayFeature: String,
+    val engineNameById: Map<String, String> = emptyMap(),
     val engineMetaById: Map<String, String> = emptyMap(),
     val protocols: Map<ProtocolType, ProtocolStrings> = emptyMap(),
     val regexPresets: Map<String, RegexPresetStrings> = emptyMap()
@@ -496,6 +499,10 @@ data class ModelLabelStrings(
         EngineKind.OUT_OF_PROCESS -> engineKindOutOfProcess
         EngineKind.PLAY_FEATURE -> engineKindPlayFeature
     }
+
+    fun engineName(engine: EngineDescriptor): String = engineNameById[engine.id] ?: engine.name
+
+    fun engineNameById(engineId: String): String = engineNameById[engineId] ?: engineId
 
     fun engineMeta(engine: EngineDescriptor): String = engineMetaById[engine.id] ?: engine.meta
 

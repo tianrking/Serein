@@ -36,11 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -756,5 +758,278 @@ fun AppleCheckmark(
             lineTo(this@Canvas.size.width * 0.84f, this@Canvas.size.height * 0.26f)
         }
         drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}
+
+/**
+ * Serein's minimalist dewdrop + protective arc brand emblem rendered crisply on Canvas.
+ */
+@Composable
+fun SereinDewdropMark(
+    modifier: Modifier = Modifier,
+    tint: Color = LocalSereinPalette.current.accent,
+    size: Dp = 28.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        // Protective upper arc
+        drawArc(
+            color = tint.copy(alpha = 0.55f),
+            startAngle = 200f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset(w * 0.08f, h * 0.08f),
+            size = Size(w * 0.84f, h * 0.84f),
+            style = Stroke(width = (size.value * 0.065f).dp.toPx(), cap = StrokeCap.Round)
+        )
+        // Minimal dewdrop silhouette
+        val drop = Path().apply {
+            moveTo(w * 0.50f, h * 0.25f)
+            cubicTo(w * 0.50f, h * 0.25f, w * 0.74f, h * 0.54f, w * 0.74f, h * 0.68f)
+            cubicTo(w * 0.74f, h * 0.82f, w * 0.63f, h * 0.90f, w * 0.50f, h * 0.90f)
+            cubicTo(w * 0.37f, h * 0.90f, w * 0.26f, h * 0.82f, w * 0.26f, h * 0.68f)
+            cubicTo(w * 0.26f, h * 0.54f, w * 0.50f, h * 0.25f, w * 0.50f, h * 0.25f)
+            close()
+        }
+        drawPath(drop, color = tint)
+    }
+}
+
+enum class SereinBadgeKind {
+    LANGUAGE,
+    SHIELD,
+    WIFI,
+    GLOBE,
+    PULSE,
+    SYNC,
+    BACKUP,
+    LOCK,
+    QR_CODE,
+    CLIPBOARD,
+    PLUS_NODE,
+    YAML_DOC,
+    SPARKLE,
+    TRASH,
+    INFO
+}
+
+/**
+ * Apple Settings-style tinted rounded-square container with crisp Canvas vector glyphs.
+ */
+@Composable
+fun SettingBadgeIcon(
+    kind: SereinBadgeKind,
+    tint: Color,
+    size: Dp = 30.dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.28f))
+            .background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(size * 0.54f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val s = Stroke(width = 1.65.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            when (kind) {
+                SereinBadgeKind.LANGUAGE, SereinBadgeKind.GLOBE -> {
+                    drawCircle(tint, radius = w * 0.44f, style = s)
+                    drawOval(tint, topLeft = Offset(w * 0.28f, h * 0.06f), size = Size(w * 0.44f, h * 0.88f), style = s)
+                    drawLine(tint, Offset(w * 0.08f, h * 0.5f), Offset(w * 0.92f, h * 0.5f), 1.4.dp.toPx(), StrokeCap.Round)
+                }
+                SereinBadgeKind.SHIELD -> {
+                    val path = Path().apply {
+                        moveTo(w * 0.5f, h * 0.06f)
+                        lineTo(w * 0.88f, h * 0.22f)
+                        lineTo(w * 0.88f, h * 0.52f)
+                        cubicTo(w * 0.88f, h * 0.76f, w * 0.70f, h * 0.88f, w * 0.5f, h * 0.94f)
+                        cubicTo(w * 0.30f, h * 0.88f, w * 0.12f, h * 0.76f, w * 0.12f, h * 0.52f)
+                        lineTo(w * 0.12f, h * 0.22f)
+                        close()
+                    }
+                    drawPath(path, color = tint, style = s)
+                }
+                SereinBadgeKind.WIFI -> {
+                    drawArc(tint, 210f, 120f, false, Offset(w * 0.04f, h * 0.20f), Size(w * 0.92f, h * 0.92f), style = s)
+                    drawArc(tint, 215f, 110f, false, Offset(w * 0.22f, h * 0.40f), Size(w * 0.56f, h * 0.56f), style = s)
+                    drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.5f, h * 0.78f))
+                }
+                SereinBadgeKind.PULSE -> {
+                    val path = Path().apply {
+                        moveTo(w * 0.05f, h * 0.52f)
+                        lineTo(w * 0.28f, h * 0.52f)
+                        lineTo(w * 0.42f, h * 0.16f)
+                        lineTo(w * 0.58f, h * 0.86f)
+                        lineTo(w * 0.72f, h * 0.52f)
+                        lineTo(w * 0.95f, h * 0.52f)
+                    }
+                    drawPath(path, tint, style = s)
+                }
+                SereinBadgeKind.SYNC -> {
+                    drawArc(tint, 200f, 140f, false, Offset(w * 0.10f, h * 0.10f), Size(w * 0.80f, h * 0.80f), style = s)
+                    drawArc(tint, 20f, 140f, false, Offset(w * 0.10f, h * 0.10f), Size(w * 0.80f, h * 0.80f), style = s)
+                }
+                SereinBadgeKind.BACKUP -> {
+                    drawRoundRect(tint, Offset(w * 0.12f, h * 0.54f), Size(w * 0.76f, h * 0.34f), CornerRadius(3.dp.toPx(), 3.dp.toPx()), style = s)
+                    drawLine(tint, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.60f), 1.65.dp.toPx(), StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.32f, h * 0.32f), Offset(w * 0.5f, h * 0.12f), 1.65.dp.toPx(), StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.68f, h * 0.32f), Offset(w * 0.5f, h * 0.12f), 1.65.dp.toPx(), StrokeCap.Round)
+                }
+                SereinBadgeKind.LOCK -> {
+                    drawRoundRect(tint, Offset(w * 0.16f, h * 0.44f), Size(w * 0.68f, h * 0.46f), CornerRadius(3.dp.toPx(), 3.dp.toPx()), style = s)
+                    drawArc(tint, 180f, 180f, false, Offset(w * 0.28f, h * 0.12f), Size(w * 0.44f, h * 0.58f), style = s)
+                }
+                SereinBadgeKind.QR_CODE -> {
+                    val corner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    drawRoundRect(tint, Offset(w * 0.08f, h * 0.08f), Size(w * 0.34f, h * 0.34f), corner, style = s)
+                    drawRoundRect(tint, Offset(w * 0.58f, h * 0.08f), Size(w * 0.34f, h * 0.34f), corner, style = s)
+                    drawRoundRect(tint, Offset(w * 0.08f, h * 0.58f), Size(w * 0.34f, h * 0.34f), corner, style = s)
+                    drawRect(tint, Offset(w * 0.62f, h * 0.62f), Size(w * 0.14f, h * 0.14f))
+                    drawRect(tint, Offset(w * 0.78f, h * 0.78f), Size(w * 0.14f, h * 0.14f))
+                }
+                SereinBadgeKind.CLIPBOARD -> {
+                    drawRoundRect(tint, Offset(w * 0.16f, h * 0.18f), Size(w * 0.68f, h * 0.72f), CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()), style = s)
+                    drawRoundRect(tint, Offset(w * 0.34f, h * 0.08f), Size(w * 0.32f, h * 0.16f), CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()), style = s)
+                }
+                SereinBadgeKind.PLUS_NODE -> {
+                    drawCircle(tint, radius = w * 0.42f, style = s)
+                    drawLine(tint, Offset(w * 0.5f, h * 0.28f), Offset(w * 0.5f, h * 0.72f), 1.65.dp.toPx(), StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.28f, h * 0.5f), Offset(w * 0.72f, h * 0.5f), 1.65.dp.toPx(), StrokeCap.Round)
+                }
+                SereinBadgeKind.YAML_DOC -> {
+                    val doc = Path().apply {
+                        moveTo(w * 0.20f, h * 0.08f)
+                        lineTo(w * 0.60f, h * 0.08f)
+                        lineTo(w * 0.82f, h * 0.30f)
+                        lineTo(w * 0.82f, h * 0.92f)
+                        lineTo(w * 0.20f, h * 0.92f)
+                        close()
+                    }
+                    drawPath(doc, tint, style = s)
+                    drawLine(tint, Offset(w * 0.34f, h * 0.52f), Offset(w * 0.68f, h * 0.52f), 1.4.dp.toPx(), StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.34f, h * 0.70f), Offset(w * 0.60f, h * 0.70f), 1.4.dp.toPx(), StrokeCap.Round)
+                }
+                SereinBadgeKind.SPARKLE -> {
+                    val star = Path().apply {
+                        moveTo(w * 0.5f, h * 0.06f)
+                        quadraticTo(w * 0.54f, h * 0.46f, w * 0.94f, h * 0.5f)
+                        quadraticTo(w * 0.54f, h * 0.54f, w * 0.5f, h * 0.94f)
+                        quadraticTo(w * 0.46f, h * 0.54f, w * 0.06f, h * 0.5f)
+                        quadraticTo(w * 0.46f, h * 0.46f, w * 0.5f, h * 0.06f)
+                        close()
+                    }
+                    drawPath(star, tint, style = s)
+                }
+                SereinBadgeKind.TRASH -> {
+                    drawLine(tint, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), 1.65.dp.toPx(), StrokeCap.Round)
+                    drawRoundRect(tint, Offset(w * 0.24f, h * 0.26f), Size(w * 0.52f, h * 0.64f), CornerRadius(2.dp.toPx(), 2.dp.toPx()), style = s)
+                    drawLine(tint, Offset(w * 0.38f, h * 0.14f), Offset(w * 0.62f, h * 0.14f), 1.65.dp.toPx(), StrokeCap.Round)
+                }
+                SereinBadgeKind.INFO -> {
+                    drawCircle(tint, radius = w * 0.44f, style = s)
+                    drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.5f, h * 0.30f))
+                    drawLine(tint, Offset(w * 0.5f, h * 0.46f), Offset(w * 0.5f, h * 0.72f), 1.65.dp.toPx(), StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean Apple-style two-button confirmation modal (used for destructive actions like deleting a profile).
+ */
+@Composable
+fun AppleConfirmDialog(
+    title: String,
+    body: String,
+    cancelLabel: String,
+    confirmLabel: String,
+    destructive: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.card,
+            border = BorderStroke(0.5.dp, palette.cardBorder),
+            shadowElevation = 18.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = palette.ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = body,
+                        color = palette.muted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                InsetHairline(startIndent = 0.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = cancelLabel,
+                            color = palette.muted,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .fillMaxHeight()
+                            .background(palette.hairline)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onConfirm),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = confirmLabel,
+                            color = if (destructive) palette.error else palette.accent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -143,16 +143,19 @@ fun EngineMonitorScreen(
                         MetricCell(
                             label = strings.engine.metricDown,
                             value = formatThroughput(tunnelState.rxBytesPerSec),
+                            dotColor = palette.success,
                             modifier = Modifier.weight(1f)
                         )
                         MetricCell(
                             label = strings.engine.metricUp,
                             value = formatThroughput(tunnelState.txBytesPerSec),
+                            dotColor = palette.accent,
                             modifier = Modifier.weight(1f)
                         )
                         MetricCell(
                             label = strings.engine.metricMemory,
                             value = String.format(Locale.US, "%.1f MB", coreMemMb),
+                            dotColor = palette.muted.copy(alpha = 0.6f),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -252,22 +255,34 @@ fun EngineMonitorScreen(
 private fun MetricCell(
     label: String,
     value: String,
+    dotColor: Color,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSereinPalette.current
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = label,
-            color = palette.muted,
-            fontSize = 12.sp
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = label,
+                color = palette.muted,
+                fontSize = 12.sp
+            )
+        }
         Text(
             text = value,
             color = palette.ink,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
@@ -376,7 +391,7 @@ private fun EnginePoolRow(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = engine.name,
+                text = strings.models.engineName(engine),
                 color = palette.ink,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,

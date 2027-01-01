@@ -48,10 +48,13 @@ import eu.w0x7ce.serein.model.SereinSnapshot
 import eu.w0x7ce.serein.model.YamlProfile
 import eu.w0x7ce.serein.ui.components.AppleCheckmark
 import eu.w0x7ce.serein.ui.components.AppleChevron
+import eu.w0x7ce.serein.ui.components.AppleConfirmDialog
 import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
 import eu.w0x7ce.serein.ui.components.SectionHeaderRow
+import eu.w0x7ce.serein.ui.components.SereinBadgeKind
+import eu.w0x7ce.serein.ui.components.SettingBadgeIcon
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import java.util.Locale
 
@@ -80,6 +83,7 @@ fun ProfilesScreen(
         snapshot.perAppItems.count { it.directBypass }
     }
 
+    var pendingDeleteProfile by remember { mutableStateOf<YamlProfile?>(null) }
     var testDomain by remember { mutableStateOf("chat.openai.com") }
     var evalResult by remember(activeProfile?.id, snapshot.globalRules, activeProfile?.overlayRules, snapshot.settings.routingMode) {
         mutableStateOf<RuleEvalResult?>(
@@ -153,7 +157,7 @@ fun ProfilesScreen(
                             onSelect = { onSelectProfile(profile.id) },
                             onRefresh = { onRefreshProfile(profile.id) },
                             onEditYaml = { onOpenYamlEditor(profile.id) },
-                            onDelete = { onDeleteProfile(profile.id) }
+                            onDelete = { pendingDeleteProfile = profile }
                         )
                         InsetHairline(startIndent = 16.dp)
                     }
@@ -165,8 +169,9 @@ fun ProfilesScreen(
                             .clickable(onClick = onSwitchPureVault)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        SettingBadgeIcon(kind = SereinBadgeKind.PLUS_NODE, tint = palette.success, size = 32.dp)
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -403,6 +408,21 @@ fun ProfilesScreen(
             }
         }
     }
+
+    pendingDeleteProfile?.let { target ->
+        AppleConfirmDialog(
+            title = strings.profiles.deleteConfirmTitle,
+            body = strings.fmt(strings.profiles.deleteConfirmBodyTemplate, target.name),
+            cancelLabel = strings.common.cancel,
+            confirmLabel = strings.profiles.actionDelete,
+            destructive = true,
+            onDismiss = { pendingDeleteProfile = null },
+            onConfirm = {
+                pendingDeleteProfile = null
+                onDeleteProfile(target.id)
+            }
+        )
+    }
 }
 
 @Composable
@@ -434,64 +454,85 @@ private fun YamlProfileRow(
             .fillMaxWidth()
             .clickable(onClick = onSelect)
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            SettingBadgeIcon(kind = SereinBadgeKind.YAML_DOC, tint = palette.accent, size = 32.dp)
+            Column(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = profile.name,
-                    color = palette.ink,
-                    fontSize = 15.sp,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (isActive) {
-                    AppleCheckmark(color = palette.accent, size = 14.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = profile.name,
+                        color = palette.ink,
+                        fontSize = 15.sp,
+                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isActive) {
+                        AppleCheckmark(color = palette.accent, size = 14.dp)
+                    }
                 }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 Text(
-                    text = strings.profiles.actionRefresh,
-                    color = palette.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onRefresh)
-                )
-                Text(
-                    text = strings.profiles.actionSource,
+                    text = metaLine,
                     color = palette.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onEditYaml)
-                )
-                Text(
-                    text = strings.profiles.actionDelete,
-                    color = palette.error,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable(onClick = onDelete)
+                    fontSize = 12.sp
                 )
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 44.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProfileActionPill(
+                label = strings.profiles.actionRefresh,
+                color = palette.accent,
+                onClick = onRefresh
+            )
+            ProfileActionPill(
+                label = strings.profiles.actionSource,
+                color = palette.ink,
+                onClick = onEditYaml
+            )
+            ProfileActionPill(
+                label = strings.profiles.actionDelete,
+                color = palette.error,
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileActionPill(
+    label: String,
+    color: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = color.copy(alpha = 0.10f)
+    ) {
         Text(
-            text = metaLine,
-            color = palette.muted,
-            fontSize = 12.sp
+            text = label,
+            color = color,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
         )
     }
 }

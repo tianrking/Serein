@@ -45,6 +45,8 @@ import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
 import eu.w0x7ce.serein.ui.components.PushSubpageTopBar
 import eu.w0x7ce.serein.ui.components.SectionHeaderRow
+import eu.w0x7ce.serein.ui.components.SereinBadgeKind
+import eu.w0x7ce.serein.ui.components.SettingBadgeIcon
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import eu.w0x7ce.serein.ui.theme.SereinPalettes
 import java.util.Locale
@@ -234,48 +236,62 @@ fun SettingsScreen(
                         SettingsSwitchRow(
                             title = strings.settings.fakeIpTitle,
                             subtitle = strings.settings.fakeIpSubtitle,
+                            badgeKind = SereinBadgeKind.SHIELD,
+                            badgeTint = palette.accent,
                             checked = settings.fakeIpDns,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(fakeIpDns = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.lanShareTitle,
                             subtitle = strings.settings.lanShareSubtitle,
+                            badgeKind = SereinBadgeKind.WIFI,
+                            badgeTint = palette.success,
                             checked = settings.lanShare,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(lanShare = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.ipv6Title,
                             subtitle = strings.settings.ipv6Subtitle,
+                            badgeKind = SereinBadgeKind.GLOBE,
+                            badgeTint = palette.accent,
                             checked = settings.ipv6Enabled,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(ipv6Enabled = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.udpFallbackTitle,
                             subtitle = strings.settings.udpFallbackSubtitle,
+                            badgeKind = SereinBadgeKind.PULSE,
+                            badgeTint = palette.warning,
                             checked = settings.udpAutoFallback,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(udpAutoFallback = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.proxySubTitle,
                             subtitle = strings.settings.proxySubSubtitle,
+                            badgeKind = SereinBadgeKind.SYNC,
+                            badgeTint = palette.accent,
                             checked = settings.proxySubUpdate,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(proxySubUpdate = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.watchdogTitle,
                             subtitle = strings.settings.watchdogSubtitle,
+                            badgeKind = SereinBadgeKind.SHIELD,
+                            badgeTint = palette.success,
                             checked = settings.watchdogEnabled,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(watchdogEnabled = v) } }
                         )
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
                         SettingsSwitchRow(
                             title = strings.settings.autoStartTitle,
                             subtitle = strings.settings.autoStartSubtitle,
+                            badgeKind = SereinBadgeKind.LOCK,
+                            badgeTint = palette.muted,
                             checked = settings.autoStartOnBoot,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(autoStartOnBoot = v) } }
                         )
@@ -292,10 +308,11 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(onClick = onExportBackup)
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            SettingBadgeIcon(kind = SereinBadgeKind.BACKUP, tint = palette.accent, size = 30.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = strings.settings.exportBackupTitle,
@@ -312,7 +329,7 @@ fun SettingsScreen(
                             AppleChevron()
                         }
 
-                        InsetHairline(startIndent = 16.dp)
+                        InsetHairline(startIndent = 58.dp)
 
                         Row(
                             modifier = Modifier
@@ -323,10 +340,11 @@ fun SettingsScreen(
                                     }
                                     runCatching { context.startActivity(intent) }
                                 }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            SettingBadgeIcon(kind = SereinBadgeKind.LOCK, tint = palette.success, size = 30.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = strings.settings.alwaysOnTitle,
@@ -421,6 +439,8 @@ fun SettingsScreen(
 private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
+    badgeKind: SereinBadgeKind,
+    badgeTint: Color,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -436,6 +456,7 @@ private fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SettingBadgeIcon(kind = badgeKind, tint = badgeTint, size = 30.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

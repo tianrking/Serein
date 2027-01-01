@@ -1,6 +1,10 @@
 package eu.w0x7ce.serein.ui.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -32,8 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +63,9 @@ import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
 import eu.w0x7ce.serein.ui.components.CircularFlagIcon
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
+import eu.w0x7ce.serein.ui.components.SereinBadgeKind
+import eu.w0x7ce.serein.ui.components.SereinDewdropMark
+import eu.w0x7ce.serein.ui.components.SettingBadgeIcon
 import eu.w0x7ce.serein.ui.components.stripFlagEmojis
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import eu.w0x7ce.serein.vpn.TunnelRuntimeState
@@ -119,8 +129,9 @@ fun HomeScreen(
                             )
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        SereinDewdropMark(size = 15.dp, tint = palette.accent)
                         Text(
                             text = when {
                                 isEmptyState -> strings.home.notConfigured
@@ -295,115 +306,156 @@ private fun PrimaryControlCard(
         label = "statusDot"
     )
 
-    InsetGroupedCard(cornerRadius = 22.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
-                    Text(
-                        text = strings.tunnel.labelFor(tunnelState.status),
-                        color = if (tunnelState.isConnected) palette.ink else palette.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (tunnelState.isConnected) {
-                        Text(
-                            text = formatClock(elapsedSeconds),
-                            color = palette.muted,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
+    val pulseAlpha by rememberInfiniteTransition(label = "liveDot").animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (tunnelState.isConnected) {
+            palette.success.copy(alpha = 0.34f)
+        } else {
+            palette.cardBorder
+        },
+        animationSpec = tween(260),
+        label = "heroBorder"
+    )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (selectedNode != null) {
-                        CircularFlagIcon(countryCode = selectedNode.countryCode, size = 20.dp)
-                    }
-                    Text(
-                        text = selectedNode?.let { stripFlagEmojis(it.name) } ?: strings.home.noNodeSelected,
-                        color = palette.ink,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                val metaText = remember(selectedNode, tunnelState.isConnected, tunnelState.rxBytesPerSec, strings) {
-                    if (selectedNode == null) {
-                        strings.home.selectNodePrompt
-                    } else {
-                        val latencyStr = formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)
-                        val base = "${selectedNode.protocol.displayName} · $latencyStr"
-                        if (tunnelState.isConnected) {
-                            val rate = if (tunnelState.rxBytesPerSec > 0L) {
-                                formatRate(tunnelState.rxBytesPerSec)
-                            } else {
-                                "0.0 KB/s"
-                            }
-                            "$base · ↓ $rate"
-                        } else {
-                            base
-                        }
-                    }
-                }
-
-                Text(
-                    text = metaText,
-                    color = palette.muted,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            AppleToggleSwitch(
-                checked = tunnelState.isActive,
-                onCheckedChange = { onToggleTunnel() },
-                small = false
-            )
-        }
-
-        // Quiet 3-Way Segmented Control
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = palette.card,
+        border = BorderStroke(if (tunnelState.isConnected) 0.9.dp else 0.5.dp, cardBorderColor),
+        shadowElevation = if (palette.isDark) 0.dp else 5.dp
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 2.dp)
+                .background(
+                    brush = if (tunnelState.isConnected) {
+                        Brush.radialGradient(
+                            colors = listOf(palette.success.copy(alpha = if (palette.isDark) 0.14f else 0.08f), Color.Transparent),
+                            center = Offset(780f, 40f),
+                            radius = 480f
+                        )
+                    } else {
+                        Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                    }
+                )
         ) {
-            val modes = remember { listOf(RoutingMode.RULE, RoutingMode.GLOBAL, RoutingMode.DIRECT) }
-            val labels = remember(strings) {
-                listOf(strings.home.modeRule, strings.home.modeGlobal, strings.home.modeDirect)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .alpha(if (tunnelState.isConnected) pulseAlpha else 1f)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = strings.tunnel.labelFor(tunnelState.status),
+                                color = if (tunnelState.isConnected) palette.ink else palette.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (tunnelState.isConnected) {
+                                Text(
+                                    text = formatClock(elapsedSeconds),
+                                    color = palette.muted,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (selectedNode != null) {
+                                CircularFlagIcon(countryCode = selectedNode.countryCode, size = 20.dp)
+                            }
+                            Text(
+                                text = selectedNode?.let { stripFlagEmojis(it.name) } ?: strings.home.noNodeSelected,
+                                color = palette.ink,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        val metaText = remember(selectedNode, tunnelState.isConnected, tunnelState.rxBytesPerSec, strings) {
+                            if (selectedNode == null) {
+                                strings.home.selectNodePrompt
+                            } else {
+                                val latencyStr = formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)
+                                val base = "${selectedNode.protocol.displayName} · $latencyStr"
+                                if (tunnelState.isConnected) {
+                                    val rate = if (tunnelState.rxBytesPerSec > 0L) {
+                                        formatRate(tunnelState.rxBytesPerSec)
+                                    } else {
+                                        "0.0 KB/s"
+                                    }
+                                    "$base · ↓ $rate"
+                                } else {
+                                    base
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = metaText,
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    AppleToggleSwitch(
+                        checked = tunnelState.isActive,
+                        onCheckedChange = { onToggleTunnel() },
+                        small = false
+                    )
+                }
+
+                // Quiet 3-Way Segmented Control
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 2.dp)
+                ) {
+                    val modes = remember { listOf(RoutingMode.RULE, RoutingMode.GLOBAL, RoutingMode.DIRECT) }
+                    val labels = remember(strings) {
+                        listOf(strings.home.modeRule, strings.home.modeGlobal, strings.home.modeDirect)
+                    }
+                    val selectedIndex = modes.indexOf(routingMode).coerceAtLeast(0)
+                    AppleSegmentedControl(
+                        options = labels,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> onSelectRoutingMode(modes[idx]) }
+                    )
+                }
             }
-            val selectedIndex = modes.indexOf(routingMode).coerceAtLeast(0)
-            AppleSegmentedControl(
-                options = labels,
-                selectedIndex = selectedIndex,
-                onSelect = { idx -> onSelectRoutingMode(modes[idx]) }
-            )
         }
     }
 }
@@ -418,136 +470,135 @@ private fun EmptyOnboardingWorkspace(
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
-    InsetGroupedCard {
+    InsetGroupedCard(cornerRadius = 24.dp) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 20.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = strings.home.emptyTitle,
-                color = palette.ink,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = strings.home.emptyBody,
-                color = palette.muted,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    onClick = onImportYaml,
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.accent,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.home.importYamlCta,
-                            color = palette.onAccent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Surface(
-                    onClick = onCreateNode,
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.secondary,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.home.createNodeCta,
-                            color = palette.ink,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    onClick = onScanQr,
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.recessed,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.home.scanQrCta,
-                            color = palette.ink,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Surface(
-                    onClick = onImportClipboard,
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.recessed,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.home.clipboardImportCta,
-                            color = palette.ink,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent.copy(alpha = 0.11f)),
                 contentAlignment = Alignment.Center
             ) {
+                SereinDewdropMark(size = 32.dp, tint = palette.accent)
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = strings.home.loadDemoCta,
+                    text = strings.home.emptyTitle,
+                    color = palette.ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = strings.home.emptyBody,
                     color = palette.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onLoadDemo
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Refined 2x2 Quick-Start Grid
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickStartTile(
+                    title = strings.home.importYamlCta,
+                    kind = SereinBadgeKind.YAML_DOC,
+                    tint = palette.accent,
+                    onClick = onImportYaml,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickStartTile(
+                    title = strings.home.scanQrCta,
+                    kind = SereinBadgeKind.QR_CODE,
+                    tint = palette.success,
+                    onClick = onScanQr,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickStartTile(
+                    title = strings.home.clipboardImportCta,
+                    kind = SereinBadgeKind.CLIPBOARD,
+                    tint = palette.warning,
+                    onClick = onImportClipboard,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickStartTile(
+                    title = strings.home.createNodeCta,
+                    kind = SereinBadgeKind.PLUS_NODE,
+                    tint = palette.ink,
+                    onClick = onCreateNode,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Text(
+                text = strings.home.loadDemoCta,
+                color = palette.muted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onLoadDemo
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickStartTile(
+    title: String,
+    kind: SereinBadgeKind,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = palette.recessed,
+        border = BorderStroke(0.5.dp, palette.cardBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SettingBadgeIcon(kind = kind, tint = tint, size = 32.dp)
+            Text(
+                text = title,
+                color = palette.ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -258,9 +258,8 @@ fun NodeEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 schema.engineChoices.forEach { choiceId ->
-                                    val descriptor = ProtocolSchemaCatalog.engineFor(choiceId)
                                     SelectChip(
-                                        label = descriptor?.name ?: choiceId,
+                                        label = strings.models.engineNameById(choiceId),
                                         selected = choiceId == engineId,
                                         onClick = { engineId = choiceId }
                                     )

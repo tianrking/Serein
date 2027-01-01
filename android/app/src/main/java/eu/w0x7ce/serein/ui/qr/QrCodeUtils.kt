@@ -10,9 +10,11 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
+import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
@@ -88,7 +90,7 @@ object QrCodeUtils {
         val source = PlanarYUVLuminanceSource(
             yData, width, height, 0, 0, width, height, false
         )
-        return decodeSource(BinaryBitmap(HybridBinarizer(source)))
+        return decodeLuminanceSource(source)
     }
 
     fun decodeFromUri(context: Context, uri: Uri): String? {
@@ -121,7 +123,14 @@ object QrCodeUtils {
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         val source = RGBLuminanceSource(w, h, pixels)
-        return decodeSource(BinaryBitmap(HybridBinarizer(source)))
+        return decodeLuminanceSource(source)
+    }
+
+    private fun decodeLuminanceSource(source: LuminanceSource): String? {
+        // Try standard contrast, dark-mode inverted QR, then global histogram fallback
+        decodeSource(BinaryBitmap(HybridBinarizer(source)))?.let { return it }
+        decodeSource(BinaryBitmap(HybridBinarizer(source.invert())))?.let { return it }
+        return decodeSource(BinaryBitmap(GlobalHistogramBinarizer(source)))
     }
 
     private fun decodeSource(bitmap: BinaryBitmap): String? {

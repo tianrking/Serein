@@ -158,6 +158,22 @@ class SereinI18nTest {
         assertFalse(StarterDataFactory.isLegacyUnmodifiedDemo(realSnapshot))
     }
 
+    @Test
+    fun userFacingStringsContainNoInternalJargon() {
+        val forbidden = listOf("L4 ", "L5 ", "Track A", "Track B", "libengine_", "Watchdog", "Overlay", "DCL", "16 KB")
+        val leaks = mutableListOf<String>()
+        listOf("EnStrings" to EnStrings, "ZhCnStrings" to ZhCnStrings).forEach { (name, pack) ->
+            collectStrings(pack, name) { path, value ->
+                forbidden.forEach { term ->
+                    if (value.contains(term, ignoreCase = false)) {
+                        leaks += "$path contains '$term': $value"
+                    }
+                }
+            }
+        }
+        assertTrue("Internal jargon leaked into UI copy: $leaks", leaks.isEmpty())
+    }
+
     private fun findBlankStrings(obj: SereinStrings, rootName: String): List<String> {
         val blanks = mutableListOf<String>()
         collectStrings(obj, rootName) { path, value ->
