@@ -1,0 +1,29 @@
+# macOS & OS
+.DS_Store
+*.swp
+*~
+
+# Go
+core/bin/
+core/build/
+*.aar
+*.jar
+*.so
+!android/app/src/main/jniLibs/**/.gitkeep
+
+# Android & Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/captures/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Logs & Temp
+*.log
+tmp/
