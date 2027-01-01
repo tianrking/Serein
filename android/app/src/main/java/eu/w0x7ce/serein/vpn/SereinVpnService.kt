@@ -361,43 +361,47 @@ class SereinVpnService : VpnService() {
 
     private fun startTelemetryLoop(node: NodeConfig, clashApiPort: Int) {
         telemetryJob?.cancel()
+        TunnelStateBus.analyticsTracker.reset(System.currentTimeMillis())
         telemetryJob = serviceScope.launch {
             var tick = 0
-            var lastDown = 0L
-            var lastUp = 0L
-            var lastTimeMs = System.currentTimeMillis()
             while (isActive && TunnelStateBus.state.value.status == TunnelStatus.CONNECTED) {
-                delay(1500L)
+                delay(1000L)
                 tick++
                 val nowMs = System.currentTimeMillis()
-                val elapsedSec = ((nowMs - lastTimeMs).coerceAtLeast(1L)) / 1000.0
                 val snap = if (clashApiPort > 0) ClashApiTelemetryClient.fetchConnections(clashApiPort) else null
 
                 if (snap != null) {
-                    val rxRate = ((snap.downloadTotal - lastDown).coerceAtLeast(0L) / elapsedSec).toLong()
-                    val txRate = ((snap.uploadTotal - lastUp).coerceAtLeast(0L) / elapsedSec).toLong()
-                    lastDown = snap.downloadTotal
-                    lastUp = snap.uploadTotal
-                    lastTimeMs = nowMs
+                    val captureEnabled = !TunnelStateBus.state.value.capturePaused
+                    val summary = TunnelStateBus.analyticsTracker.ingest(
+                        snapshot = snap,
+                        nowMs = nowMs,
+                        captureEnabled = captureEnabled
+                    )
 
                     TunnelStateBus.update {
                         it.copy(
-                            rxBytesPerSec = rxRate,
-                            txBytesPerSec = txRate,
-                            totalRxBytes = snap.downloadTotal,
-                            totalTxBytes = snap.uploadTotal,
-                            activeConnections = snap.connections
+                            rxBytesPerSec = summary.rxBytesPerSec,
+                            txBytesPerSec = summary.txBytesPerSec,
+                            totalRxBytes = summary.totalRxBytes,
+                            totalTxBytes = summary.totalTxBytes,
+                            peakRxBytesPerSec = summary.peakRxBytesPerSec,
+                            peakTxBytesPerSec = summary.peakTxBytesPerSec,
+                            coreMemoryBytes = summary.coreMemoryBytes,
+                            activeConnections = summary.activeConnections,
+                            capturedFlows = summary.capturedFlows,
+                            siteStats = summary.siteStats,
+                            totalRequestsCaptured = summary.totalRequestsCaptured
                         )
                     }
                     if (tick % 3 == 0) {
+                        val totalLabel = formatBytes(summary.totalRxBytes + summary.totalTxBytes)
                         updateNotification(
                             node.name,
                             node.protocol,
-                            "↓ ${formatBytes(rxRate)}/s  ↑ ${formatBytes(txRate)}/s"
+                            "↓ ${formatBytes(summary.rxBytesPerSec)}/s  ↑ ${formatBytes(summary.txBytesPerSec)}/s · $totalLabel"
                         )
                     }
                 } else {
-                    lastTimeMs = nowMs
                     if (tick % 4 == 0) {
                         val strings = currentStrings()
                         val port = TunnelStateBus.state.value.localSocksPort

@@ -171,7 +171,10 @@ fun SereinRoot(
                                 snapshot = snapshot,
                                 tunnelState = tunnelState,
                                 engineManager = viewModel.engineManager,
-                                waveformSamples = uiState.throughputSamples,
+                                rxRateSamples = uiState.rxRateSamples,
+                                txRateSamples = uiState.txRateSamples,
+                                onToggleCapturePaused = viewModel::toggleCapturePaused,
+                                onClearCapturedTraffic = viewModel::clearCapturedTraffic,
                                 onSelectConnection = { conn ->
                                     viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
                                 }
@@ -349,7 +352,7 @@ fun SereinRoot(
                                 )
 
                                 is SereinSheet.ConnectionRuleAction -> ConnectionRuleSheetContent(
-                                    host = sheet.connection.host,
+                                    connection = sheet.connection,
                                     activeProfile = activeProfile,
                                     onSelectTarget = { target ->
                                         viewModel.saveQuickRuleForConnection(sheet.connection, target)
@@ -828,7 +831,7 @@ private fun ImportYamlSheetContent(
 
 @Composable
 private fun ConnectionRuleSheetContent(
-    host: String,
+    connection: eu.w0x7ce.serein.model.LiveConnection,
     activeProfile: eu.w0x7ce.serein.model.YamlProfile?,
     onSelectTarget: (String) -> Unit,
     onDismiss: () -> Unit
@@ -837,22 +840,57 @@ private fun ConnectionRuleSheetContent(
     val strings = LocalSereinStrings.current
     val targets = remember(activeProfile) {
         buildList {
+            add("PROXY")
             activeProfile?.groups?.forEach { add(it.label) }
             add("DIRECT")
             add("REJECT")
         }.distinct()
     }
-    SheetHeader(host, onDismiss)
+    SheetHeader(connection.host, onDismiss)
+    InsetGroupedCard {
+        FlowDetailRow(
+            label = strings.sheets.flowDetailDestination,
+            value = buildString {
+                append(connection.destinationIp.ifBlank { connection.host })
+                if (connection.port.isNotBlank()) append(":${connection.port}")
+            }
+        )
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = strings.sheets.flowDetailRoute,
+            value = buildString {
+                append(connection.protocol)
+                if (connection.rule.isNotBlank()) append(" · ${connection.rule}")
+                append(" → ${connection.target}")
+            }
+        )
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = strings.sheets.flowDetailTraffic,
+            value = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.downloadBytes)} · ↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.uploadBytes)}"
+        )
+        InsetHairline(startIndent = 16.dp)
+        FlowDetailRow(
+            label = strings.sheets.flowDetailStatus,
+            value = if (connection.isActive) strings.engine.flowLiveBadge else strings.engine.flowClosedBadge,
+            valueColor = if (connection.isActive) palette.success else palette.muted
+        )
+    }
     InsetGroupedCard {
         targets.forEachIndexed { idx, target ->
             val label = when (target) {
+                "PROXY" -> strings.sheets.ruleSetProxy
                 "DIRECT" -> strings.sheets.ruleSetDirect
                 "REJECT" -> strings.sheets.ruleSetReject
                 else -> strings.fmt(strings.sheets.ruleSetTargetTemplate, target)
             }
             Text(
                 text = label,
-                color = if (target == "REJECT") palette.error else palette.ink,
+                color = when (target) {
+                    "REJECT" -> palette.error
+                    "PROXY" -> palette.accent
+                    else -> palette.ink
+                },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
@@ -862,5 +900,37 @@ private fun ConnectionRuleSheetContent(
             )
             if (idx < targets.lastIndex) InsetHairline(startIndent = 16.dp)
         }
+    }
+}
+
+@Composable
+private fun FlowDetailRow(
+    label: String,
+    value: String,
+    valueColor: Color = LocalSereinPalette.current.ink
+) {
+    val palette = LocalSereinPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = palette.muted,
+            fontSize = 12.sp
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp)
+        )
     }
 }

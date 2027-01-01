@@ -154,8 +154,34 @@ data class LiveConnection(
     val target: String,
     val bytesLabel: String,
     val protocol: String,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val destinationIp: String = "",
+    val port: String = "",
+    val rule: String = "",
+    val downloadBytes: Long = 0L,
+    val uploadBytes: Long = 0L,
+    val rxBytesPerSec: Long = 0L,
+    val txBytesPerSec: Long = 0L,
+    val isActive: Boolean = true,
+    val startedAtMs: Long = timestampMs
 )
+
+@Serializable
+data class SiteTrafficStat(
+    val domain: String,
+    val downloadBytes: Long,
+    val uploadBytes: Long,
+    val rxBytesPerSec: Long,
+    val txBytesPerSec: Long,
+    val peakRxBytesPerSec: Long,
+    val requestCount: Int,
+    val activeCount: Int,
+    val primaryRoute: String,
+    val lastSeenMs: Long
+) {
+    val totalBytes: Long
+        get() = downloadBytes + uploadBytes
+}
 
 @Serializable
 data class PerAppItem(

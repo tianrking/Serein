@@ -1,7 +1,9 @@
 package eu.w0x7ce.serein.vpn
 
+import eu.w0x7ce.serein.core.TrafficAnalyticsTracker
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.ProtocolType
+import eu.w0x7ce.serein.model.SiteTrafficStat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +29,14 @@ data class TunnelRuntimeState(
     val txBytesPerSec: Long = 0L,
     val totalRxBytes: Long = 0L,
     val totalTxBytes: Long = 0L,
+    val peakRxBytesPerSec: Long = 0L,
+    val peakTxBytesPerSec: Long = 0L,
+    val coreMemoryBytes: Long = 0L,
     val activeConnections: List<LiveConnection> = emptyList(),
+    val capturedFlows: List<LiveConnection> = emptyList(),
+    val siteStats: List<SiteTrafficStat> = emptyList(),
+    val totalRequestsCaptured: Int = 0,
+    val capturePaused: Boolean = false,
     val watchdogRestarts: Int = 0,
     val errorMessage: String? = null,
     val usingNativeCore: Boolean = false,
@@ -47,6 +56,8 @@ data class TunnelRuntimeState(
  * and Compose UI screens without binding leaks.
  */
 object TunnelStateBus {
+    val analyticsTracker: TrafficAnalyticsTracker = TrafficAnalyticsTracker()
+
     private val _state = MutableStateFlow(TunnelRuntimeState())
     val state: StateFlow<TunnelRuntimeState> = _state.asStateFlow()
 
@@ -54,7 +65,25 @@ object TunnelStateBus {
         _state.update(transform)
     }
 
+    fun toggleCapturePaused() {
+        _state.update { it.copy(capturePaused = !it.capturePaused) }
+    }
+
+    fun clearCapturedTraffic() {
+        analyticsTracker.clear()
+        _state.update {
+            it.copy(
+                peakRxBytesPerSec = 0L,
+                peakTxBytesPerSec = 0L,
+                capturedFlows = emptyList(),
+                siteStats = emptyList(),
+                totalRequestsCaptured = 0
+            )
+        }
+    }
+
     fun reset() {
+        analyticsTracker.reset()
         _state.value = TunnelRuntimeState()
     }
 }

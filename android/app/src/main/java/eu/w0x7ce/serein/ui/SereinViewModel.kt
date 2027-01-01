@@ -30,6 +30,7 @@ import eu.w0x7ce.serein.model.SereinThemeId
 import eu.w0x7ce.serein.vpn.SereinTileService
 import eu.w0x7ce.serein.vpn.SereinVpnService
 import eu.w0x7ce.serein.vpn.TunnelRuntimeState
+import eu.w0x7ce.serein.vpn.TunnelStateBus
 import eu.w0x7ce.serein.vpn.TunnelStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,7 +41,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
-import kotlin.math.sin
 
 enum class SereinTab {
     HOME,
@@ -77,7 +77,8 @@ data class SereinUiState(
     val isProbing: Boolean = false,
     val probingNodeId: String? = null,
     val elapsedSeconds: Long = 0L,
-    val throughputSamples: List<Float> = List(32) { 0f },
+    val rxRateSamples: List<Long> = List(32) { 0L },
+    val txRateSamples: List<Long> = List(32) { 0L },
     val subPageStack: List<SereinSubPage> = emptyList(),
     val activeSheet: SereinSheet? = null,
     val showVpnConsentDialog: Boolean = false
@@ -117,35 +118,41 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startClockAndWaveLoop() {
         viewModelScope.launch {
-            var phase = 0
             while (isActive) {
                 delay(1000L)
                 val tunnel = tunnelState.value
                 if (tunnel.status == TunnelStatus.CONNECTED && tunnel.connectedSinceMs > 0L) {
                     val elapsed = ((System.currentTimeMillis() - tunnel.connectedSinceMs) / 1000L).coerceAtLeast(0L)
-                    phase++
-                    val nextSample = if (tunnel.rxBytesPerSec > 0L) {
-                        (tunnel.rxBytesPerSec.toFloat() / (1024f * 1024f)).coerceIn(0.15f, 1.0f)
-                    } else {
-                        // Subtle alive heartbeat baseline when tunnel is connected & idle
-                        (0.18f + 0.08f * ((sin(phase * 0.65) + 1.0) / 2.0)).toFloat()
-                    }
                     _uiState.update { state ->
                         state.copy(
                             elapsedSeconds = elapsed,
-                            throughputSamples = (state.throughputSamples.drop(1) + nextSample)
+                            rxRateSamples = state.rxRateSamples.drop(1) + tunnel.rxBytesPerSec.coerceAtLeast(0L),
+                            txRateSamples = state.txRateSamples.drop(1) + tunnel.txBytesPerSec.coerceAtLeast(0L)
                         )
                     }
-                } else if (_uiState.value.elapsedSeconds != 0L || _uiState.value.throughputSamples.any { it > 0.01f }) {
+                } else if (
+                    _uiState.value.elapsedSeconds != 0L ||
+                    _uiState.value.rxRateSamples.any { it > 0L } ||
+                    _uiState.value.txRateSamples.any { it > 0L }
+                ) {
                     _uiState.update { state ->
                         state.copy(
                             elapsedSeconds = 0L,
-                            throughputSamples = state.throughputSamples.drop(1) + 0f
+                            rxRateSamples = state.rxRateSamples.drop(1) + 0L,
+                            txRateSamples = state.txRateSamples.drop(1) + 0L
                         )
                     }
                 }
             }
         }
+    }
+
+    fun toggleCapturePaused() {
+        TunnelStateBus.toggleCapturePaused()
+    }
+
+    fun clearCapturedTraffic() {
+        TunnelStateBus.clearCapturedTraffic()
     }
 
     // region Navigation & Overlays
