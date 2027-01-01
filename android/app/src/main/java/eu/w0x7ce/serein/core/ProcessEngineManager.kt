@@ -61,7 +61,9 @@ class ProcessEngineManager(private val context: Context) {
     }
 
     fun isEngineBinaryAvailable(engineId: String): Boolean {
-        if (engineId == "core-singbox") return goCoreBridge.isAvailable()
+        if (engineId == "core-singbox") {
+            return goCoreBridge.isAvailable() || File(context.applicationInfo.nativeLibraryDir, "libengine_singbox.so").exists()
+        }
         val file = binaryFileFor(engineId)
         return file.exists() && file.canExecute()
     }
@@ -90,10 +92,14 @@ class ProcessEngineManager(private val context: Context) {
 
         val port = allocateFreeLoopbackPort()
         val configFile = writeEngineConfig(engineId, node, port)
-        val binary = binaryFileFor(engineId)
+        val binary = if (engineId == "core-singbox" && !goCoreBridge.isAvailable()) {
+            File(context.applicationInfo.nativeLibraryDir, "libengine_singbox.so")
+        } else {
+            binaryFileFor(engineId)
+        }
 
-        if (engineId != "core-singbox" && binary.exists() && binary.canExecute()) {
-            val process = spawnSidecarProcess(binary, configFile, port)
+        if (binary.exists() && binary.canExecute() && (engineId != "core-singbox" || !goCoreBridge.isAvailable())) {
+            val process = spawnSidecarProcess(engineId, binary, node, configFile, port)
             processes[engineId] = process
             val handle = EngineProcessHandle(
                 engineId = engineId,
@@ -105,7 +111,7 @@ class ProcessEngineManager(private val context: Context) {
             handles[engineId] = handle
 
             if (watchdogEnabled) {
-                launchWatchdog(engineId, binary, configFile, port, onRestarted)
+                launchWatchdog(engineId, binary, node, configFile, port, onRestarted)
             }
             return handle
         }
@@ -143,12 +149,46 @@ class ProcessEngineManager(private val context: Context) {
         goCoreBridge.stopCore()
     }
 
-    private fun spawnSidecarProcess(binary: File, configFile: File, port: Int): Process {
-        return ProcessBuilder(
-            binary.absolutePath,
-            "--config", configFile.absolutePath,
-            "--listen", "127.0.0.1:$port"
-        )
+    private fun spawnSidecarProcess(
+        engineId: String,
+        binary: File,
+        node: NodeConfig,
+        configFile: File,
+        port: Int
+    ): Process {
+        val normalized = engineId.lowercase()
+        val cmd = when {
+            normalized.contains("anytls") -> buildList {
+                add(binary.absolutePath)
+                add("-l"); add("127.0.0.1:$port")
+                add("-s"); add("${node.host}:${node.port}")
+                add("-p"); add(node.params["password"].orEmpty())
+                val sni = node.params["sni"].orEmpty()
+                if (sni.isNotBlank()) {
+                    add("-sni"); add(sni)
+                }
+            }
+            normalized.contains("singbox") || normalized.contains("sing-box") -> listOf(
+                binary.absolutePath,
+                "run",
+                "-c", configFile.absolutePath
+            )
+            normalized.contains("mieru") -> listOf(
+                binary.absolutePath,
+                "apply", "config", configFile.absolutePath
+            )
+            normalized.contains("xray") -> listOf(
+                binary.absolutePath,
+                "run",
+                "-c", configFile.absolutePath
+            )
+            else -> listOf(
+                binary.absolutePath,
+                "--config", configFile.absolutePath,
+                "--listen", "127.0.0.1:$port"
+            )
+        }
+        return ProcessBuilder(cmd)
             .directory(context.noBackupFilesDir)
             .redirectErrorStream(true)
             .start()
@@ -157,6 +197,7 @@ class ProcessEngineManager(private val context: Context) {
     private fun launchWatchdog(
         engineId: String,
         binary: File,
+        node: NodeConfig,
         configFile: File,
         port: Int,
         onRestarted: (Int) -> Unit
@@ -173,7 +214,7 @@ class ProcessEngineManager(private val context: Context) {
                 if (!isActive || stoppingEngines.contains(engineId)) break
 
                 val respawned = runCatching {
-                    spawnSidecarProcess(binary, configFile, port)
+                    spawnSidecarProcess(engineId, binary, node, configFile, port)
                 }.getOrNull()
 
                 if (respawned != null) {
