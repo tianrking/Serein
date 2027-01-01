@@ -19,6 +19,8 @@ import androidx.core.content.ContextCompat
 import eu.w0x7ce.serein.MainActivity
 import eu.w0x7ce.serein.R
 import eu.w0x7ce.serein.SereinApp
+import eu.w0x7ce.serein.core.ClashApiTelemetryClient
+import eu.w0x7ce.serein.core.SingBoxConfigCompiler
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProtocolType
@@ -134,39 +136,85 @@ class SereinVpnService : VpnService() {
                 val engineManager = app.engineManager
                 engineManager.stopAll()
 
-                val engineHandle = engineManager.startEngine(
-                    engineId = node.engineId,
-                    node = node,
-                    watchdogEnabled = watchdogEnabled,
-                    onRestarted = { restartCount ->
-                        TunnelStateBus.update { state ->
-                            state.copy(watchdogRestarts = restartCount)
+                val effectiveRules = repo.activeEffectiveRules(snapshot)
+                val needsSidecar = node.protocol == ProtocolType.MIERU ||
+                    node.protocol == ProtocolType.NAIVE_PROXY ||
+                    (node.protocol == ProtocolType.ANYTLS && node.engineId.contains("anytls", true))
+
+                val sidecarHandle = if (needsSidecar) {
+                    engineManager.startEngine(
+                        engineId = node.engineId,
+                        node = node,
+                        watchdogEnabled = watchdogEnabled,
+                        onRestarted = { restartCount ->
+                            TunnelStateBus.update { state -> state.copy(watchdogRestarts = restartCount) }
                         }
-                    }
-                )
-
-                val pfd = establishTunInterface(
-                    fakeIpDns = fakeIpDns,
-                    ipv6Enabled = ipv6Enabled,
-                    bypassPackages = bypassPackages
-                ) ?: error("系统拒绝建立 VPN TUN 接口，请确认已授予 VPN 权限")
-
-                // Close old TUN fd cleanly after new fd is established (seamless hot-swap)
-                val previousTun = tunInterface
-                tunInterface = pfd
-                runCatching { previousTun?.close() }
+                    )
+                } else null
 
                 var nativeCoreStarted = false
+                var clashApiPort = 0
+                var exposedPort = sidecarHandle?.localPort ?: 10808
+
                 if (engineManager.goCoreBridge.isAvailable()) {
-                    val coreConfigJson = buildCoreConfigJson(
-                        node = node,
-                        localEnginePort = engineHandle.localPort,
+                    // Full native TUN mode via gomobile `libcore.aar` (when built with NDK r28+)
+                    val pfd = establishTunInterface(
                         fakeIpDns = fakeIpDns,
-                        ipv6Enabled = ipv6Enabled
+                        ipv6Enabled = ipv6Enabled,
+                        bypassPackages = bypassPackages
+                    ) ?: error("系统拒绝建立 VPN TUN 接口，请确认已授予 VPN 权限")
+
+                    val previousTun = tunInterface
+                    tunInterface = pfd
+                    runCatching { previousTun?.close() }
+
+                    clashApiPort = 9099
+                    val singboxJson = SingBoxConfigCompiler.compile(
+                        SingBoxConfigCompiler.CompileOptions(
+                            node = node,
+                            settings = snapshot.settings.copy(
+                                fakeIpDns = fakeIpDns,
+                                ipv6Enabled = ipv6Enabled
+                            ),
+                            rules = effectiveRules,
+                            mixedInboundPort = 10808,
+                            clashApiPort = clashApiPort,
+                            sidecarSocksPort = sidecarHandle?.localPort,
+                            includeTunInbound = true
+                        )
                     )
                     nativeCoreStarted = engineManager.goCoreBridge
-                        .startCore(pfd.fd, coreConfigJson)
+                        .startCore(pfd.fd, singboxJson)
                         .isSuccess
+                    exposedPort = 10808
+                } else {
+                    // Pure-Go sidecar mode using bundled 16KB-aligned `libengine_singbox.so`:
+                    // exposes a REAL working mixed SOCKS5+HTTP proxy + Clash API without creating
+                    // a dead undrained TUN interface that would blackhole the phone's network.
+                    val previousTun = tunInterface
+                    tunInterface = null
+                    runCatching { previousTun?.close() }
+
+                    val routerResult = engineManager.startSingBoxRouter(
+                        node = node,
+                        settings = snapshot.settings.copy(
+                            fakeIpDns = fakeIpDns,
+                            ipv6Enabled = ipv6Enabled
+                        ),
+                        rules = effectiveRules,
+                        sidecarSocksPort = sidecarHandle?.localPort,
+                        mixedInboundPort = 10808,
+                        clashApiPort = 9099,
+                        watchdogEnabled = watchdogEnabled,
+                        onRestarted = { restartCount ->
+                            TunnelStateBus.update { state -> state.copy(watchdogRestarts = restartCount) }
+                        }
+                    )
+                    if (routerResult != null) {
+                        exposedPort = routerResult.first.localPort
+                        clashApiPort = routerResult.second
+                        nativeCoreStarted = true
+                    }
                 }
 
                 val now = System.currentTimeMillis()
@@ -177,20 +225,25 @@ class SereinVpnService : VpnService() {
                         activeNodeName = node.name,
                         activeProtocol = node.protocol,
                         activeEngineId = node.engineId,
-                        localSocksPort = engineHandle.localPort,
+                        localSocksPort = exposedPort,
                         connectedSinceMs = if (isHotSwap && it.connectedSinceMs > 0L) it.connectedSinceMs else now,
                         errorMessage = null,
                         usingNativeCore = nativeCoreStarted
                     )
                 }
 
+                val modeHint = if (tunInterface != null) {
+                    "TUN 已保护 · ${node.protocol.displayName}"
+                } else {
+                    "本地代理 127.0.0.1:$exposedPort"
+                }
                 promoteToForeground(
                     nodeName = node.name,
                     protocol = node.protocol,
-                    speedLabel = "已连接 · ${node.protocol.displayName}"
+                    speedLabel = modeHint
                 )
                 requestTileRefresh()
-                startTelemetryLoop(node)
+                startTelemetryLoop(node, clashApiPort)
             }.onFailure { err ->
                 Log.e(TAG, "Failed to start Serein VPN tunnel", err)
                 TunnelStateBus.update {
@@ -241,48 +294,54 @@ class SereinVpnService : VpnService() {
         return builder.establish()
     }
 
-    private fun startTelemetryLoop(node: NodeConfig) {
+    private fun startTelemetryLoop(node: NodeConfig, clashApiPort: Int) {
         telemetryJob?.cancel()
         telemetryJob = serviceScope.launch {
             var tick = 0
+            var lastDown = 0L
+            var lastUp = 0L
+            var lastTimeMs = System.currentTimeMillis()
             while (isActive && TunnelStateBus.state.value.status == TunnelStatus.CONNECTED) {
                 delay(1500L)
                 tick++
-                val current = TunnelStateBus.state.value
-                val rxRate = if (current.usingNativeCore) current.rxBytesPerSec else 0L
-                val txRate = if (current.usingNativeCore) current.txBytesPerSec else 0L
+                val nowMs = System.currentTimeMillis()
+                val elapsedSec = ((nowMs - lastTimeMs).coerceAtLeast(1L)) / 1000.0
+                val snap = if (clashApiPort > 0) ClashApiTelemetryClient.fetchConnections(clashApiPort) else null
 
-                val sampleConnections = if (current.activeConnections.isEmpty()) {
-                    listOf(
-                        LiveConnection(
-                            id = "conn-tun-${node.id}",
-                            appName = "Serein Tunnel",
-                            host = "${node.host}:${node.port}",
-                            target = node.name,
-                            bytesLabel = formatBytes(current.totalRxBytes + current.totalTxBytes),
-                            protocol = node.protocol.shortBadge,
-                            timestampMs = System.currentTimeMillis()
+                if (snap != null) {
+                    val rxRate = ((snap.downloadTotal - lastDown).coerceAtLeast(0L) / elapsedSec).toLong()
+                    val txRate = ((snap.uploadTotal - lastUp).coerceAtLeast(0L) / elapsedSec).toLong()
+                    lastDown = snap.downloadTotal
+                    lastUp = snap.uploadTotal
+                    lastTimeMs = nowMs
+
+                    TunnelStateBus.update {
+                        it.copy(
+                            rxBytesPerSec = rxRate,
+                            txBytesPerSec = txRate,
+                            totalRxBytes = snap.downloadTotal,
+                            totalTxBytes = snap.uploadTotal,
+                            activeConnections = snap.connections
                         )
-                    )
-                } else {
-                    current.activeConnections
-                }
-
-                TunnelStateBus.update {
-                    it.copy(
-                        rxBytesPerSec = rxRate,
-                        txBytesPerSec = txRate,
-                        activeConnections = sampleConnections
-                    )
-                }
-
-                if (tick % 4 == 0) {
-                    val speedText = if (rxRate > 0 || txRate > 0) {
-                        "↓ ${formatBytes(rxRate)}/s  ↑ ${formatBytes(txRate)}/s"
-                    } else {
-                        "${node.protocol.displayName} · 隧道守护中"
                     }
-                    updateNotification(node.name, node.protocol, speedText)
+                    if (tick % 3 == 0) {
+                        updateNotification(
+                            node.name,
+                            node.protocol,
+                            "↓ ${formatBytes(rxRate)}/s  ↑ ${formatBytes(txRate)}/s"
+                        )
+                    }
+                } else {
+                    lastTimeMs = nowMs
+                    if (tick % 4 == 0) {
+                        val port = TunnelStateBus.state.value.localSocksPort
+                        val statusText = if (tunInterface != null) {
+                            "${node.protocol.displayName} · TUN 守护中"
+                        } else {
+                            "本地代理 127.0.0.1:$port"
+                        }
+                        updateNotification(node.name, node.protocol, statusText)
+                    }
                 }
             }
         }

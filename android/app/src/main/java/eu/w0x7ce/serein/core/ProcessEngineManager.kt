@@ -3,6 +3,9 @@ package eu.w0x7ce.serein.core
 import android.content.Context
 import android.util.Log
 import eu.w0x7ce.serein.model.NodeConfig
+import eu.w0x7ce.serein.model.ProtocolType
+import eu.w0x7ce.serein.model.RoutingRule
+import eu.w0x7ce.serein.model.SereinSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -149,6 +152,62 @@ class ProcessEngineManager(private val context: Context) {
         goCoreBridge.stopCore()
     }
 
+    /**
+     * Starts the real bundled `libengine_singbox.so` router using a compiled `sing-box v1.14.x` JSON config,
+     * exposing a live mixed SOCKS5/HTTP inbound and Clash API telemetry endpoint.
+     */
+    fun startSingBoxRouter(
+        node: NodeConfig,
+        settings: SereinSettings,
+        rules: List<RoutingRule>,
+        sidecarSocksPort: Int?,
+        mixedInboundPort: Int = 10808,
+        clashApiPort: Int = 9099,
+        watchdogEnabled: Boolean = true,
+        onRestarted: (Int) -> Unit = {}
+    ): Pair<EngineProcessHandle, Int>? {
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libengine_singbox.so")
+        if (!binary.exists() || !binary.canExecute()) return null
+
+        val dir = File(context.noBackupFilesDir, "engines").apply { mkdirs() }
+        val cfgFile = File(dir, "singbox_runtime.json")
+        val jsonText = SingBoxConfigCompiler.compile(
+            SingBoxConfigCompiler.CompileOptions(
+                node = node,
+                settings = settings,
+                rules = rules,
+                mixedInboundPort = mixedInboundPort,
+                clashApiPort = clashApiPort,
+                sidecarSocksPort = sidecarSocksPort,
+                includeTunInbound = false
+            )
+        )
+        cfgFile.writeText(jsonText)
+
+        stopEngine("core-singbox")
+        stoppingEngines.remove("core-singbox")
+
+        val proc = ProcessBuilder(binary.absolutePath, "run", "-c", cfgFile.absolutePath)
+            .directory(dir)
+            .redirectErrorStream(true)
+            .start()
+        processes["core-singbox"] = proc
+
+        val handle = EngineProcessHandle(
+            engineId = "core-singbox",
+            localPort = mixedInboundPort,
+            binaryPath = binary.absolutePath,
+            isNativeProcess = true,
+            startedAtMs = System.currentTimeMillis()
+        )
+        handles["core-singbox"] = handle
+
+        if (watchdogEnabled) {
+            launchWatchdog("core-singbox", binary, node, cfgFile, mixedInboundPort, onRestarted)
+        }
+        return handle to clashApiPort
+    }
+
     private fun spawnSidecarProcess(
         engineId: String,
         binary: File,
@@ -157,6 +216,7 @@ class ProcessEngineManager(private val context: Context) {
         port: Int
     ): Process {
         val normalized = engineId.lowercase()
+        val envExtra = mutableMapOf<String, String>()
         val cmd = when {
             normalized.contains("anytls") -> buildList {
                 add(binary.absolutePath)
@@ -173,10 +233,11 @@ class ProcessEngineManager(private val context: Context) {
                 "run",
                 "-c", configFile.absolutePath
             )
-            normalized.contains("mieru") -> listOf(
-                binary.absolutePath,
-                "apply", "config", configFile.absolutePath
-            )
+            normalized.contains("mieru") -> {
+                envExtra["MIERU_CONFIG_JSON_FILE"] = configFile.absolutePath
+                envExtra["MIERU_CONFIG_DIR"] = configFile.parentFile?.absolutePath ?: context.noBackupFilesDir.absolutePath
+                listOf(binary.absolutePath, "run")
+            }
             normalized.contains("xray") -> listOf(
                 binary.absolutePath,
                 "run",
@@ -190,6 +251,7 @@ class ProcessEngineManager(private val context: Context) {
         }
         return ProcessBuilder(cmd)
             .directory(context.noBackupFilesDir)
+            .apply { environment().putAll(envExtra) }
             .redirectErrorStream(true)
             .start()
     }
@@ -232,23 +294,42 @@ class ProcessEngineManager(private val context: Context) {
     private fun writeEngineConfig(engineId: String, node: NodeConfig, port: Int): File {
         val dir = File(context.noBackupFilesDir, "engines").apply { mkdirs() }
         val file = File(dir, "$engineId.json")
-        val json: JsonObject = buildJsonObject {
-            put("engineId", JsonPrimitive(engineId))
-            put("listen", JsonPrimitive("127.0.0.1:$port"))
-            put("protocol", JsonPrimitive(node.protocol.name))
-            put("host", JsonPrimitive(node.host))
-            put("port", JsonPrimitive(node.port))
-            put("skipCertVerify", JsonPrimitive(node.skipCertVerify))
-            put("utlsFingerprint", JsonPrimitive(node.utlsFingerprint))
-            put("tlsPadding", JsonPrimitive(node.tlsPadding))
-            put(
-                "params",
-                buildJsonObject {
-                    node.params.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
+        val normalized = engineId.lowercase()
+        val text = when {
+            normalized.contains("mieru") || node.protocol == ProtocolType.MIERU -> {
+                val rpcPort = allocateFreeLoopbackPort()
+                MieruConfigCompiler.compile(node = node, socks5Port = port, rpcPort = rpcPort)
+            }
+            normalized.contains("singbox") || normalized.contains("sing-box") -> {
+                SingBoxConfigCompiler.compile(
+                    SingBoxConfigCompiler.CompileOptions(
+                        node = node,
+                        settings = SereinSettings(),
+                        mixedInboundPort = port
+                    )
+                )
+            }
+            else -> {
+                val json: JsonObject = buildJsonObject {
+                    put("engineId", JsonPrimitive(engineId))
+                    put("listen", JsonPrimitive("127.0.0.1:$port"))
+                    put("protocol", JsonPrimitive(node.protocol.name))
+                    put("host", JsonPrimitive(node.host))
+                    put("port", JsonPrimitive(node.port))
+                    put("skipCertVerify", JsonPrimitive(node.skipCertVerify))
+                    put("utlsFingerprint", JsonPrimitive(node.utlsFingerprint))
+                    put("tlsPadding", JsonPrimitive(node.tlsPadding))
+                    put(
+                        "params",
+                        buildJsonObject {
+                            node.params.forEach { (k, v) -> put(k, JsonPrimitive(v)) }
+                        }
+                    )
                 }
-            )
+                json.toString()
+            }
         }
-        file.writeText(json.toString())
+        file.writeText(text)
         return file
     }
 
