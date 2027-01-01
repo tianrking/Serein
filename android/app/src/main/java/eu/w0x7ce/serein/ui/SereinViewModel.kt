@@ -3,9 +3,11 @@ package eu.w0x7ce.serein.ui
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.service.quicksettings.TileService
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import eu.w0x7ce.serein.SereinApp
@@ -13,6 +15,8 @@ import eu.w0x7ce.serein.core.ProcessEngineManager
 import eu.w0x7ce.serein.data.SereinRepository
 import eu.w0x7ce.serein.data.SubscriptionFetcher
 import eu.w0x7ce.serein.data.UriNodeParser
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
+import eu.w0x7ce.serein.i18n.SereinStrings
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProfileType
@@ -23,6 +27,7 @@ import eu.w0x7ce.serein.model.RuleType
 import eu.w0x7ce.serein.model.SereinSettings
 import eu.w0x7ce.serein.model.SereinSnapshot
 import eu.w0x7ce.serein.model.SereinThemeId
+import eu.w0x7ce.serein.vpn.SereinTileService
 import eu.w0x7ce.serein.vpn.SereinVpnService
 import eu.w0x7ce.serein.vpn.TunnelRuntimeState
 import eu.w0x7ce.serein.vpn.TunnelStatus
@@ -37,10 +42,10 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.sin
 
-enum class SereinTab(val label: String) {
-    HOME("连接"),
-    PROFILES("配置"),
-    ENGINE("引擎")
+enum class SereinTab {
+    HOME,
+    PROFILES,
+    ENGINE
 }
 
 sealed interface SereinSubPage {
@@ -95,6 +100,9 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
 
     private var toastJob: Job? = null
     private var pendingStartAfterPermission: Boolean = false
+
+    private fun currentStrings(): SereinStrings =
+        SereinStringPackRegistry.resolve(snapshot.value.settings.languageTag)
 
     init {
         syncDefaultGroupKey()
@@ -187,16 +195,17 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     // region VPN Tunnel Lifecycle & Google Play Consent
 
     fun toggleTunnel(onNeedVpnPermission: (Intent) -> Unit) {
+        val strings = currentStrings()
         val current = tunnelState.value
         if (current.isActive) {
             SereinVpnService.stopVpn(app)
-            showToast("已断开加密隧道")
+            showToast(strings.toasts.disconnected)
             return
         }
 
         val node = repository.activeSelectedNode()
         if (node == null) {
-            showToast("请先导入 YAML 或新建节点")
+            showToast(strings.toasts.importOrCreateFirst)
             return
         }
 
@@ -234,15 +243,16 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         if (granted) {
             startVpnNow()
         } else {
-            showToast("未授予系统 VPN 权限")
+            showToast(currentStrings().toasts.vpnPermissionDenied)
         }
     }
 
     private fun startVpnNow() {
+        val strings = currentStrings()
         val state = snapshot.value
         val node = repository.activeSelectedNode(state)
         if (node == null) {
-            showToast("当前无可连接节点")
+            showToast(strings.toasts.noConnectableNode)
             return
         }
         SereinVpnService.startVpn(
@@ -251,7 +261,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             settings = state.settings,
             bypassPackages = repository.bypassPackageNames(state)
         )
-        showToast("正在连接 ${node.name}")
+        showToast(strings.fmt(strings.toasts.connectingTemplate, node.name))
     }
 
     private fun hotSwapIfConnected(node: NodeConfig? = repository.activeSelectedNode()) {
@@ -270,6 +280,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     // region Profile & Node Actions
 
     fun selectProfile(profileId: String) {
+        val strings = currentStrings()
         repository.selectProfile(profileId)
         val profile = repository.activeProfile()
         _uiState.update {
@@ -279,16 +290,17 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         hotSwapIfConnected()
-        profile?.let { showToast("已切换至 ${it.name}") }
+        profile?.let { showToast(strings.fmt(strings.toasts.switchedProfileTemplate, it.name)) }
     }
 
     fun switchToPureVaultMode() {
         val existing = snapshot.value.profiles.firstOrNull { it.type == ProfileType.PURE_VAULT }
-        val target = existing ?: repository.addPureVaultProfile("纯自建模式")
+        val target = existing ?: repository.addPureVaultProfile(currentStrings().home.pureVaultMode)
         selectProfile(target.id)
     }
 
     fun selectNodeInCurrentWorkspace(nodeId: String) {
+        val strings = currentStrings()
         val state = snapshot.value
         val profile = repository.activeProfile(state)
         if (profile == null || profile.type == ProfileType.PURE_VAULT) {
@@ -304,13 +316,14 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         val selected = repository.allKnownNodes().firstOrNull { it.id == nodeId }
         if (tunnelState.value.isActive && selected != null) {
             hotSwapIfConnected(selected)
-            showToast("已热切换至 ${selected.name}")
+            showToast(strings.fmt(strings.toasts.hotSwitchedTemplate, selected.name))
         }
     }
 
     fun setRoutingMode(mode: RoutingMode) {
+        val strings = currentStrings()
         repository.setRoutingMode(mode)
-        showToast("已切换至${mode.label}")
+        showToast(strings.fmt(strings.toasts.switchedModeTemplate, strings.models.routingModeLabel(mode)))
     }
 
     fun probeAllActiveNodes() {
@@ -320,7 +333,8 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             val results = repository.probeAllActiveNodes()
             val reachable = results.values.count { it > 0 }
             _uiState.update { it.copy(isProbing = false) }
-            showToast("测速完成 · $reachable/${results.size} 个节点可达")
+            val strings = currentStrings()
+            showToast(strings.fmt(strings.toasts.probeDoneTemplate, reachable, results.size))
         }
     }
 
@@ -345,57 +359,67 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         popSubPage()
-        showToast("已保存节点 ${node.name}")
+        val strings = currentStrings()
+        showToast(strings.fmt(strings.toasts.nodeSavedTemplate, node.name))
     }
 
     fun duplicateNode(source: NodeConfig) {
+        val strings = currentStrings()
         val copy = source.copy(
             id = "vault-copy-${UUID.randomUUID().toString().take(8)}",
-            name = "${source.name} 副本",
+            name = "${source.name}${strings.toasts.nodeCopySuffix}",
             latencyMs = null
         )
         repository.upsertVaultNode(copy)
-        showToast("已创建节点副本")
+        showToast(strings.toasts.nodeDuplicated)
     }
 
     fun deleteNode(nodeId: String) {
         repository.deleteVaultNode(nodeId)
         popSubPage()
-        showToast("已删除节点")
+        showToast(currentStrings().toasts.nodeDeleted)
     }
 
     fun importFromDecodedQr(rawText: String) {
+        val strings = currentStrings()
         val text = rawText.trim()
         popSubPage()
         if (text.isBlank()) {
-            showToast("二维码内容为空")
+            showToast(strings.toasts.qrEmpty)
             return
         }
         if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
-            showToast("正在拉取订阅…")
-            importSubscriptionFromUrl("扫码订阅.yaml", text)
+            showToast(strings.toasts.fetchingSubscription)
+            importSubscriptionFromUrl(strings.toasts.qrProfileName, text)
             return
         }
         if (text.contains("proxies:") || text.contains("proxy-groups:")) {
-            val res = repository.addYamlProfile("扫码配置.yaml", "", text)
+            val res = repository.addYamlProfile(strings.toasts.qrYamlName, "", text)
             res.onSuccess { p ->
                 _uiState.update { it.copy(activeGroupKey = p.groups.firstOrNull()?.key) }
-                showToast("已导入 YAML 配置 (${p.nodes.size} 节点)")
+                showToast(strings.fmt(strings.toasts.importedYamlTemplate, p.nodes.size))
             }.onFailure { err ->
-                showToast(err.message ?: "YAML 导入失败")
+                showToast(err.message ?: strings.toasts.yamlImportFailed)
             }
             return
         }
         val imported = repository.importNodesFromUriText(text)
         if (imported.isNotEmpty()) {
-            showToast("扫码导入成功：${imported.first().name} (${imported.first().protocol.displayName})")
+            showToast(
+                strings.fmt(
+                    strings.toasts.qrNodeImportedTemplate,
+                    imported.first().name,
+                    imported.first().protocol.displayName
+                )
+            )
         } else {
-            showToast("已识别二维码但不是支持的节点或订阅")
+            showToast(strings.toasts.qrUnsupported)
         }
     }
 
     fun importSubscriptionFromUrl(fallbackName: String, subscriptionUrl: String) {
         viewModelScope.launch {
+            val strings = currentStrings()
             val proxyPort = if (snapshot.value.settings.proxySubUpdate && tunnelState.value.isConnected) {
                 tunnelState.value.localSocksPort.takeIf { it > 0 }
             } else null
@@ -415,52 +439,54 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
                                         activeSheet = null
                                     )
                                 }
-                                showToast("已订阅 ${profile.name} (${profile.nodes.size} 节点)")
+                                showToast(strings.fmt(strings.toasts.subscribedTemplate, profile.name, profile.nodes.size))
                             }
-                            .onFailure { showToast(it.message ?: "订阅 YAML 解析失败") }
+                            .onFailure { showToast(it.message ?: strings.toasts.subYamlParseFailed) }
                     } else {
                         val nodes = repository.importNodesFromUriText(body)
                         if (nodes.isNotEmpty()) {
                             dismissSheet()
-                            showToast("已从订阅导入 ${nodes.size} 个节点")
+                            showToast(strings.fmt(strings.toasts.subNodesImportedTemplate, nodes.size))
                         } else {
-                            showToast("订阅内容中未找到有效节点")
+                            showToast(strings.toasts.subNoValidNodes)
                         }
                     }
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "订阅拉取失败")
+                    showToast(err.message ?: strings.toasts.subFetchFailed)
                 }
         }
     }
 
     fun importFromClipboard() {
+        val strings = currentStrings()
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString()?.trim().orEmpty()
         dismissSheet()
         if (text.isBlank()) {
-            showToast("剪贴板为空")
+            showToast(strings.toasts.clipboardEmpty)
             return
         }
         if (text.contains("proxies:") || text.contains("proxy-groups:")) {
-            val res = repository.addYamlProfile("剪贴板订阅.yaml", "", text)
+            val res = repository.addYamlProfile(strings.toasts.clipboardYamlName, "", text)
             res.onSuccess { p ->
                 _uiState.update { it.copy(activeGroupKey = p.groups.firstOrNull()?.key) }
-                showToast("已导入 YAML 配置 (${p.nodes.size} 节点)")
+                showToast(strings.fmt(strings.toasts.importedYamlTemplate, p.nodes.size))
             }.onFailure { err ->
-                showToast(err.message ?: "YAML 导入失败")
+                showToast(err.message ?: strings.toasts.yamlImportFailed)
             }
             return
         }
         val imported = repository.importNodesFromUriText(text)
         if (imported.isNotEmpty()) {
-            showToast("已从剪贴板识别导入 ${imported.size} 个节点")
+            showToast(strings.fmt(strings.toasts.clipboardImportedTemplate, imported.size))
         } else {
-            showToast("未识别到有效节点链接或 Clash YAML")
+            showToast(strings.toasts.clipboardUnrecognized)
         }
     }
 
     fun importYamlProfile(name: String, subscriptionUrl: String, yamlContent: String): Boolean {
+        val strings = currentStrings()
         val result = repository.addYamlProfile(name, subscriptionUrl, yamlContent)
         return result.fold(
             onSuccess = { profile ->
@@ -470,17 +496,18 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
                         activeSheet = null
                     )
                 }
-                showToast("已导入 ${profile.name} (${profile.nodes.size} 节点)")
+                showToast(strings.fmt(strings.toasts.subscribedTemplate, profile.name, profile.nodes.size))
                 true
             },
             onFailure = { err ->
-                showToast(err.message ?: "YAML 格式无效")
+                showToast(err.message ?: strings.toasts.yamlInvalid)
                 false
             }
         )
     }
 
     fun refreshProfile(profileId: String) {
+        val strings = currentStrings()
         val target = snapshot.value.profiles.firstOrNull { it.id == profileId }
         val url = target?.subscriptionUrl?.trim().orEmpty()
         if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
@@ -491,29 +518,35 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
                 SubscriptionFetcher.fetch(url, proxyPort)
                     .onSuccess { fetched ->
                         repository.refreshProfileSubscription(profileId, fetched.body)
-                            .onSuccess { showToast("已从远端刷新 ${it.name}，保留自定义规则") }
-                            .onFailure { showToast(it.message ?: "远端 YAML 合并失败") }
+                            .onSuccess { showToast(strings.fmt(strings.toasts.refreshedRemoteTemplate, it.name)) }
+                            .onFailure { showToast(it.message ?: strings.toasts.remoteMergeFailed) }
                     }
                     .onFailure { err ->
-                        showToast("刷新失败：${err.message ?: "网络异常"}")
+                        showToast(
+                            strings.fmt(
+                                strings.toasts.refreshFailedTemplate,
+                                err.message ?: strings.toasts.networkError
+                            )
+                        )
                     }
             }
             return
         }
         repository.refreshProfileSubscription(profileId)
-            .onSuccess { showToast("已刷新 ${it.name}，保留自定义规则") }
-            .onFailure { showToast(it.message ?: "刷新失败") }
+            .onSuccess { showToast(strings.fmt(strings.toasts.refreshedLocalTemplate, it.name)) }
+            .onFailure { showToast(it.message ?: strings.toasts.refreshFailed) }
     }
 
     fun updateProfileYaml(profileId: String, yamlText: String): Boolean {
+        val strings = currentStrings()
         return repository.updateProfileYaml(profileId, yamlText).fold(
             onSuccess = {
                 popSubPage()
-                showToast("已应用 YAML 变更")
+                showToast(strings.toasts.yamlApplied)
                 true
             },
             onFailure = { err ->
-                showToast(err.message ?: "YAML 校验失败")
+                showToast(err.message ?: strings.toasts.yamlValidationFailed)
                 false
             }
         )
@@ -535,7 +568,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             repository.upsertOverlayRule(activeProfileId, rule.copy(isGlobal = false))
         }
         popSubPage()
-        showToast("已保存分流规则")
+        showToast(currentStrings().toasts.ruleSaved)
     }
 
     fun deleteRule(ruleId: String, isGlobal: Boolean) {
@@ -545,7 +578,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             repository.activeProfile()?.let { repository.deleteOverlayRule(it.id, ruleId) }
         }
         popSubPage()
-        showToast("已删除规则")
+        showToast(currentStrings().toasts.ruleDeleted)
     }
 
     fun toggleRuleEnabled(rule: RoutingRule) {
@@ -557,6 +590,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveQuickRuleForConnection(connection: LiveConnection, target: String) {
+        val strings = currentStrings()
         val cleanHost = connection.host.substringBefore(":").trim()
         val rule = RoutingRule(
             id = "ovl-${UUID.randomUUID().toString().take(8)}",
@@ -566,7 +600,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             enabled = true,
             isGlobal = false,
             priorityTop = true,
-            note = "由活跃连接 ${connection.appName} 快速创建"
+            note = strings.fmt(strings.toasts.quickRuleNoteTemplate, connection.appName)
         )
         val profile = repository.activeProfile()
         if (profile != null && profile.type == ProfileType.YAML) {
@@ -575,7 +609,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
             repository.upsertGlobalRule(rule.copy(isGlobal = true))
         }
         dismissSheet()
-        showToast("已添加规则：$cleanHost → $target")
+        showToast(strings.fmt(strings.toasts.quickRuleAddedTemplate, cleanHost, target))
     }
 
     // endregion
@@ -584,6 +618,21 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setTheme(themeId: SereinThemeId) {
         repository.setTheme(themeId)
+    }
+
+    fun setLanguage(languageTag: String) {
+        repository.setLanguage(languageTag)
+        val resolved = SereinStringPackRegistry.resolve(languageTag)
+        runCatching {
+            TileService.requestListeningState(
+                app,
+                ComponentName(app, SereinTileService::class.java)
+            )
+        }
+        if (tunnelState.value.isActive) {
+            SereinVpnService.refreshLocale(app)
+        }
+        showToast(resolved.fmt(resolved.toasts.languageChangedTemplate, resolved.languageSpec.nativeName))
     }
 
     fun updateSettings(transform: (SereinSettings) -> SereinSettings) {
@@ -595,31 +644,33 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAllPerAppBypass(directBypass: Boolean) {
+        val strings = currentStrings()
         repository.setAllPerAppBypass(directBypass)
-        showToast(if (directBypass) "已设为全部直连" else "已恢复全部经由代理")
+        showToast(if (directBypass) strings.toasts.perAppAllDirect else strings.toasts.perAppAllProxy)
     }
 
     fun refreshInstalledApps() {
         repository.refreshInstalledApps()
-        showToast("已刷新应用列表")
+        showToast(currentStrings().toasts.appsRefreshed)
     }
 
     fun copyNodeShareUri(node: NodeConfig) {
+        val strings = currentStrings()
         val uri = UriNodeParser.toShareUri(node)
         copyToClipboard("Serein Node URI", uri)
-        showToast("已复制 ${node.protocol.displayName} 分享链接")
+        showToast(strings.fmt(strings.toasts.shareUriCopiedTemplate, node.protocol.displayName))
     }
 
     fun exportBackupToClipboard() {
         val payload = repository.exportSereinBackup()
         copyToClipboard("Serein Backup", payload)
-        showToast("已导出 .serein 备份至剪贴板")
+        showToast(currentStrings().toasts.backupExported)
     }
 
     fun resetToStarterData() {
         repository.resetToStarterData()
         syncDefaultGroupKey()
-        showToast("已恢复默认示例配置")
+        showToast(currentStrings().toasts.starterRestored)
     }
 
     fun clearToEmptyState() {
@@ -628,7 +679,7 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
         }
         repository.clearAllProfilesToEmptyState()
         _uiState.update { it.copy(activeGroupKey = null) }
-        showToast("已清空配置")
+        showToast(currentStrings().toasts.profilesCleared)
     }
 
     fun copyToClipboard(label: String, text: String) {

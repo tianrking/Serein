@@ -167,6 +167,7 @@ data class PerAppItem(
 @Serializable
 data class SereinSettings(
     val themeId: SereinThemeId = SereinThemeId.DAYLIGHT,
+    val languageTag: String = "system",
     val vpnConsentAccepted: Boolean = false,
     val routingMode: RoutingMode = RoutingMode.RULE,
     val fakeIpDns: Boolean = true,

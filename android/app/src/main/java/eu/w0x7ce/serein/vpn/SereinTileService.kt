@@ -10,6 +10,7 @@ import android.service.quicksettings.TileService
 import eu.w0x7ce.serein.MainActivity
 import eu.w0x7ce.serein.R
 import eu.w0x7ce.serein.SereinApp
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,12 +90,15 @@ class SereinTileService : TileService() {
             TunnelStatus.ERROR -> Tile.STATE_INACTIVE
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val tag = (application as? SereinApp)?.repository?.snapshot?.value?.settings?.languageTag
+                ?: SereinStringPackRegistry.SYSTEM_TAG
+            val strings = SereinStringPackRegistry.resolve(tag)
             tile.subtitle = when (runtimeState.status) {
-                TunnelStatus.CONNECTED -> runtimeState.activeNodeName.ifBlank { "Connected" }
+                TunnelStatus.CONNECTED -> runtimeState.activeNodeName.ifBlank { strings.tunnel.connected }
                 TunnelStatus.CONNECTING,
-                TunnelStatus.RECONNECTING -> getString(R.string.tile_subtitle_connecting)
+                TunnelStatus.RECONNECTING -> strings.vpn.tileConnecting
                 TunnelStatus.DISCONNECTED,
-                TunnelStatus.ERROR -> getString(R.string.tile_subtitle_disconnected)
+                TunnelStatus.ERROR -> strings.vpn.tileDisconnected
             }
         }
         tile.updateTile()

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.PerAppItem
 import eu.w0x7ce.serein.ui.components.AppleToggleSwitch
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
@@ -48,6 +49,7 @@ fun PerAppScreen(
     onRefreshApps: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     var query by remember { mutableStateOf("") }
 
     val filtered = remember(apps, query) {
@@ -65,9 +67,9 @@ fun PerAppScreen(
             .background(palette.canvas)
     ) {
         PushSubpageTopBar(
-            title = "分应用代理",
-            cancelLabel = "返回",
-            doneLabel = "刷新",
+            title = strings.perApp.title,
+            cancelLabel = strings.common.back,
+            doneLabel = strings.common.refresh,
             onCancel = onBack,
             onDone = onRefreshApps
         )
@@ -81,7 +83,7 @@ fun PerAppScreen(
         ) {
             item {
                 Text(
-                    text = "开启开关后，对应应用流量将直接绕过 Serein 加密隧道直连物理网络（当前 $directCount 个应用直连）。",
+                    text = strings.fmt(strings.perApp.descriptionTemplate, directCount),
                     color = palette.muted,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -101,7 +103,7 @@ fun PerAppScreen(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "搜索应用名称或包名",
+                                text = strings.perApp.searchPlaceholder,
                                 color = palette.muted,
                                 fontSize = 14.sp
                             )
@@ -126,14 +128,14 @@ fun PerAppScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Text(
-                            text = "全部经由代理",
+                            text = strings.perApp.allProxy,
                             color = palette.accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.clickable { onSetAllBypass(false) }
                         )
                         Text(
-                            text = "全部设为直连",
+                            text = strings.perApp.allDirect,
                             color = palette.muted,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -145,11 +147,11 @@ fun PerAppScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "已安装应用 (${filtered.size})")
+                    SectionHeaderRow(title = strings.fmt(strings.perApp.sectionInstalledTemplate, filtered.size))
                     InsetGroupedCard {
                         if (filtered.isEmpty()) {
                             Text(
-                                text = "没有匹配的应用",
+                                text = strings.perApp.emptyMatch,
                                 color = palette.muted,
                                 fontSize = 13.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp)

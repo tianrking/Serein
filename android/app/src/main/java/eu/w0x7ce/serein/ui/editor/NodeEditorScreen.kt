@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProfileType
 import eu.w0x7ce.serein.model.ProtocolSchemaCatalog
@@ -79,6 +80,7 @@ fun NodeEditorScreen(
     onDelete: (String) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val scope = rememberCoroutineScope()
     val isNew = existingNode == null
     val stableId = remember(existingNode?.id) {
@@ -171,9 +173,9 @@ fun NodeEditorScreen(
             .imePadding()
     ) {
         PushSubpageTopBar(
-            title = if (isNew) "新建节点" else "节点详情",
-            cancelLabel = "取消",
-            doneLabel = "保存",
+            title = if (isNew) strings.nodeEditor.titleNew else strings.nodeEditor.titleEdit,
+            cancelLabel = strings.common.cancel,
+            doneLabel = strings.common.save,
             doneEnabled = canSave,
             onCancel = onCancel,
             onDone = { onSave(buildDraft(), mountedYamlIds) }
@@ -187,7 +189,7 @@ fun NodeEditorScreen(
             // Section 1: Protocol & Engine
             item(key = "node-proto-engine") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "协议与引擎")
+                    SectionHeaderRow(title = strings.nodeEditor.sectionProtocolEngine)
                     InsetGroupedCard {
                         Column(
                             modifier = Modifier
@@ -196,7 +198,7 @@ fun NodeEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "传输协议",
+                                text = strings.nodeEditor.transportProtocol,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
@@ -228,7 +230,7 @@ fun NodeEditorScreen(
                                 }
                             }
                             Text(
-                                text = schema.subtitle,
+                                text = strings.models.protocolSubtitle(protocol, schema.subtitle),
                                 color = palette.muted,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp
@@ -245,7 +247,7 @@ fun NodeEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "驱动引擎",
+                                text = strings.nodeEditor.driverEngine,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
@@ -272,7 +274,7 @@ fun NodeEditorScreen(
             // Section 2: Server & Connectivity Probe
             item(key = "node-server") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "服务器")
+                    SectionHeaderRow(title = strings.nodeEditor.sectionServer)
                     InsetGroupedCard {
                         // Circular Flag Region Picker
                         Column(
@@ -282,7 +284,7 @@ fun NodeEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "地区标识",
+                                text = strings.nodeEditor.regionFlag,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
@@ -322,18 +324,18 @@ fun NodeEditorScreen(
                         InsetHairline(startIndent = 16.dp)
 
                         LabeledFieldRow(
-                            label = "节点名称",
+                            label = strings.nodeEditor.nodeName,
                             value = name,
-                            placeholder = "例如 Tokyo Edge 01",
+                            placeholder = strings.nodeEditor.nodeNamePlaceholder,
                             onValueChange = { name = it }
                         )
 
                         InsetHairline(startIndent = 16.dp)
 
                         LabeledFieldRow(
-                            label = "服务器地址",
+                            label = strings.nodeEditor.serverAddress,
                             value = host,
-                            placeholder = "edge.example.com 或 IP",
+                            placeholder = strings.nodeEditor.serverAddressPlaceholder,
                             monospace = true,
                             onValueChange = { host = it }
                         )
@@ -341,7 +343,7 @@ fun NodeEditorScreen(
                         InsetHairline(startIndent = 16.dp)
 
                         LabeledFieldRow(
-                            label = "端口",
+                            label = strings.nodeEditor.port,
                             value = portText,
                             placeholder = schema.defaultPort.toString(),
                             monospace = true,
@@ -367,15 +369,15 @@ fun NodeEditorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isTestingConnectivity) "正在测试 TCP 连通性…" else "测试连通性",
+                                text = if (isTestingConnectivity) strings.nodeEditor.probeRunning else strings.nodeEditor.probeAction,
                                 color = if (canSave && !isTestingConnectivity) palette.accent else palette.muted,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             val resultText = when {
-                                isTestingConnectivity -> "探测中"
-                                probeResultMs == null -> "未测速"
-                                probeResultMs!! < 0 -> "连接超时"
+                                isTestingConnectivity -> strings.nodeEditor.probeStatusTesting
+                                probeResultMs == null -> strings.nodeEditor.probeStatusUntested
+                                probeResultMs!! < 0 -> strings.nodeEditor.probeStatusTimeout
                                 else -> "${probeResultMs} ms"
                             }
                             val resultColor = when {
@@ -398,10 +400,12 @@ fun NodeEditorScreen(
             // Section 3: Protocol Schema Params & Security
             item(key = "node-params") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "${protocol.displayName} 参数与安全")
+                    SectionHeaderRow(title = strings.fmt(strings.nodeEditor.sectionParamsTemplate, protocol.displayName))
                     InsetGroupedCard {
-                        schema.fields.forEachIndexed { idx, field ->
+                        schema.fields.forEach { field ->
                             val currentVal = paramsMap[field.key] ?: field.defaultValue
+                            val localizedFieldLabel = strings.models.fieldLabel(protocol, field.key, field.label)
+                            val localizedFieldPlaceholder = strings.models.fieldPlaceholder(protocol, field.key, field.placeholder)
                             when (field.inputType) {
                                 SchemaFieldInputType.SELECT -> {
                                     Column(
@@ -411,7 +415,7 @@ fun NodeEditorScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = field.label,
+                                            text = localizedFieldLabel,
                                             color = palette.muted,
                                             fontSize = 12.sp
                                         )
@@ -422,7 +426,7 @@ fun NodeEditorScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             field.options.forEach { opt ->
-                                                val displayOpt = opt.ifEmpty { "无" }
+                                                val displayOpt = opt.ifEmpty { strings.common.none }
                                                 SelectChip(
                                                     label = displayOpt,
                                                     selected = currentVal == opt,
@@ -436,12 +440,12 @@ fun NodeEditorScreen(
                                 SchemaFieldInputType.PASSWORD -> {
                                     val revealed = revealedSecrets[field.key] == true
                                     LabeledFieldRow(
-                                        label = field.label,
+                                        label = localizedFieldLabel,
                                         value = currentVal,
-                                        placeholder = field.placeholder,
+                                        placeholder = localizedFieldPlaceholder,
                                         monospace = true,
                                         isPassword = !revealed,
-                                        trailingActionText = if (revealed) "隐藏" else "显示",
+                                        trailingActionText = if (revealed) strings.common.hide else strings.common.show,
                                         onTrailingAction = { revealedSecrets[field.key] = !revealed },
                                         onValueChange = { paramsMap[field.key] = it }
                                     )
@@ -449,9 +453,9 @@ fun NodeEditorScreen(
 
                                 else -> {
                                     LabeledFieldRow(
-                                        label = field.label,
+                                        label = localizedFieldLabel,
                                         value = currentVal,
-                                        placeholder = field.placeholder,
+                                        placeholder = localizedFieldPlaceholder,
                                         monospace = field.inputType == SchemaFieldInputType.NUMBER || field.key == "sni",
                                         keyboardType = if (field.inputType == SchemaFieldInputType.NUMBER) KeyboardType.Number else KeyboardType.Text,
                                         onValueChange = { paramsMap[field.key] = it }
@@ -469,12 +473,18 @@ fun NodeEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "TLS 长度填充策略",
+                                    text = strings.nodeEditor.tlsPaddingPolicy,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
                                 val paddingChoices = remember { listOf("minimal", "balanced", "aggressive") }
-                                val paddingLabels = remember { listOf("轻量", "均衡", "激进") }
+                                val paddingLabels = remember(strings) {
+                                    listOf(
+                                        strings.nodeEditor.paddingMinimal,
+                                        strings.nodeEditor.paddingBalanced,
+                                        strings.nodeEditor.paddingAggressive
+                                    )
+                                }
                                 val selectedIdx = paddingChoices.indexOf(tlsPadding).coerceAtLeast(1)
                                 AppleSegmentedControl(
                                     options = paddingLabels,
@@ -493,7 +503,7 @@ fun NodeEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "uTLS 指纹伪装",
+                                    text = strings.nodeEditor.utlsFingerprint,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -527,13 +537,13 @@ fun NodeEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "允许不安全证书",
+                                    text = strings.nodeEditor.allowInsecure,
                                     color = palette.ink,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "仅在自签证书测试环境开启",
+                                    text = strings.nodeEditor.allowInsecureSubtitle,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -551,7 +561,7 @@ fun NodeEditorScreen(
             // Section 4: Chained Relay & Independent YAML Mount
             item(key = "node-relay-yaml") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "链式代理与独立 YAML 挂载")
+                    SectionHeaderRow(title = strings.nodeEditor.sectionRelayYaml)
                     InsetGroupedCard {
                         val relayCandidates = remember(allNodes, stableId) {
                             allNodes.filter { it.id != stableId }
@@ -563,7 +573,7 @@ fun NodeEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "前置中转节点 (Relay)",
+                                text = strings.nodeEditor.relayNodeLabel,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
@@ -574,7 +584,7 @@ fun NodeEditorScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SelectChip(
-                                    label = "无前置中转",
+                                    label = strings.nodeEditor.relayNone,
                                     selected = relayNodeId == null,
                                     onClick = { relayNodeId = null }
                                 )
@@ -606,7 +616,7 @@ fun NodeEditorScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = "注入至 ${profile.name}",
+                                            text = strings.fmt(strings.nodeEditor.injectIntoTemplate, profile.name),
                                             color = palette.ink,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
@@ -614,7 +624,7 @@ fun NodeEditorScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "订阅刷新时自动保留该自建节点挂载",
+                                            text = strings.nodeEditor.injectSubtitle,
                                             color = palette.muted,
                                             fontSize = 12.sp
                                         )
@@ -650,7 +660,7 @@ fun NodeEditorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "复制分享链接",
+                                text = strings.nodeEditor.copyShareUri,
                                 color = palette.accent,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
@@ -672,7 +682,7 @@ fun NodeEditorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "显示二维码分享",
+                                text = strings.nodeEditor.showQrShare,
                                 color = palette.accent,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
@@ -692,7 +702,7 @@ fun NodeEditorScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             Text(
-                                text = "创建节点副本",
+                                text = strings.nodeEditor.duplicateNode,
                                 color = palette.ink,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
@@ -706,7 +716,7 @@ fun NodeEditorScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             Text(
-                                text = "删除此节点",
+                                text = strings.nodeEditor.deleteNode,
                                 color = palette.error,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium

@@ -1,0 +1,543 @@
+package eu.w0x7ce.serein.i18n.packs
+
+import eu.w0x7ce.serein.i18n.CommonStrings
+import eu.w0x7ce.serein.i18n.EngineStrings
+import eu.w0x7ce.serein.i18n.HomeStrings
+import eu.w0x7ce.serein.i18n.LanguageSpec
+import eu.w0x7ce.serein.i18n.ModelLabelStrings
+import eu.w0x7ce.serein.i18n.NodeEditorStrings
+import eu.w0x7ce.serein.i18n.PerAppStrings
+import eu.w0x7ce.serein.i18n.ProfilesStrings
+import eu.w0x7ce.serein.i18n.ProtocolStrings
+import eu.w0x7ce.serein.i18n.QrStrings
+import eu.w0x7ce.serein.i18n.RegexPresetStrings
+import eu.w0x7ce.serein.i18n.RuleEditorStrings
+import eu.w0x7ce.serein.i18n.SereinStrings
+import eu.w0x7ce.serein.i18n.SettingsStrings
+import eu.w0x7ce.serein.i18n.SheetStrings
+import eu.w0x7ce.serein.i18n.StarterStrings
+import eu.w0x7ce.serein.i18n.TabStrings
+import eu.w0x7ce.serein.i18n.ThemeLabel
+import eu.w0x7ce.serein.i18n.ThemeLabelStrings
+import eu.w0x7ce.serein.i18n.ToastStrings
+import eu.w0x7ce.serein.i18n.TunnelStatusStrings
+import eu.w0x7ce.serein.i18n.VpnStrings
+import eu.w0x7ce.serein.i18n.YamlEditorStrings
+import eu.w0x7ce.serein.model.ProtocolType
+
+val EnStrings: SereinStrings = SereinStrings(
+    languageSpec = LanguageSpec(
+        tag = "en",
+        nativeName = "English",
+        englishName = "English",
+        isRtl = false
+    ),
+    common = CommonStrings(
+        cancel = "Cancel",
+        save = "Save",
+        apply = "Apply",
+        done = "Done",
+        back = "Back",
+        refresh = "Refresh",
+        delete = "Delete",
+        add = "Add",
+        show = "Show",
+        hide = "Hide",
+        none = "None",
+        test = "Test",
+        proxy = "Proxy",
+        direct = "Direct",
+        reject = "Reject"
+    ),
+    tabs = TabStrings(
+        home = "Connect",
+        profiles = "Profiles",
+        engine = "Engine"
+    ),
+    tunnel = TunnelStatusStrings(
+        disconnected = "Disconnected",
+        connecting = "Connecting",
+        connected = "Protected",
+        reconnecting = "Switching",
+        error = "Error"
+    ),
+    home = HomeStrings(
+        title = "Connect",
+        notConfigured = "No Profile",
+        pureVaultMode = "Self-Hosted Vault",
+        noNodeSelected = "No Node Selected",
+        selectNodePrompt = "Import a YAML profile or create a node",
+        modeRule = "Rule",
+        modeGlobal = "Global",
+        modeDirect = "Direct",
+        emptyTitle = "Begin Your Quiet Connection",
+        emptyBody = "Serein ships with zero built-in nodes and zero telemetry. Import a Clash / Mihomo YAML subscription or add AnyTLS, Mieru, or VLESS Reality nodes to get started.",
+        importYamlCta = "Import YAML Profile",
+        createNodeCta = "New Protocol Node",
+        allCountTemplate = "All ({0})",
+        allNodes = "All Nodes",
+        probing = "Testing…",
+        probe = "Test",
+        noVaultNodesTitle = "No Self-Hosted Nodes",
+        noVaultNodesBody = "Tap + above or the button below to add a custom node.",
+        newNodeAction = "New Node",
+        noGroupNodes = "No nodes available in this group",
+        badgeInjected = "Vault",
+        badgeRelay = "Relay",
+        latencyTimeout = "Timeout"
+    ),
+    profiles = ProfilesStrings(
+        subtitle = "Isolated Multi-Profile Routing",
+        title = "Profiles",
+        importYaml = "Import YAML",
+        sectionProfiles = "Profiles",
+        pureVaultMode = "Self-Hosted Vault",
+        pureVaultMetaTemplate = "{0} local nodes · No subscription",
+        activeBadge = "Active",
+        switchAction = "Switch",
+        remainingGbTemplate = "{0} GB left · ",
+        profileMetaTemplate = "{0} groups · {1} overlay rules",
+        actionRefresh = "Refresh",
+        actionSource = "Source",
+        sectionTools = "Routing Tools",
+        perAppProxy = "Per-App Split Tunnel",
+        directCountTemplate = "{0} direct",
+        domainTester = "Domain Rule Tester",
+        globalRulesLabel = "Global Rules",
+        domainTesterPlaceholder = "Enter a domain to evaluate",
+        sectionRules = "Custom Rules",
+        addRule = "Add Rule",
+        emptyRules = "No overlay or global rules yet",
+        scopeGlobal = "Global",
+        scopeCurrentProfile = "This Profile",
+        evalGlobalModeReason = "Global mode forwards directly to {0}",
+        evalDirectModeReason = "Direct mode bypasses proxy",
+        evalMatchedReason = "Matched {0} ({1}) -> {2}",
+        evalFallbackReason = "No explicit match; fallback to {0}"
+    ),
+    engine = EngineStrings(
+        subtitle = "L4 Router · Pluggable L5 Engines",
+        title = "Engine",
+        settings = "Settings",
+        metricDown = "Download",
+        metricUp = "Upload",
+        metricMemory = "Core Memory",
+        sectionPool = "Protocol Engine Pool",
+        poolTrailing = "On-demand · 0 MB idle",
+        statusStandbyTemplate = "Idle · 0 MB",
+        statusRunningTemplate = "Active · {0} MB",
+        badgeOnDemandPending = "Install on demand",
+        sectionConnections = "Active Connections",
+        connectionsTrailing = "Tap to rule",
+        emptyConnectionsActive = "Listening for tunnel traffic…",
+        emptyConnectionsIdle = "Connect the tunnel to inspect traffic and create quick rules."
+    ),
+    nodeEditor = NodeEditorStrings(
+        titleNew = "New Node",
+        titleEdit = "Node Details",
+        sectionProtocolEngine = "Protocol & Engine",
+        transportProtocol = "Protocol",
+        driverEngine = "Engine Driver",
+        sectionServer = "Server",
+        regionFlag = "Region Flag",
+        nodeName = "Name",
+        nodeNamePlaceholder = "e.g. Tokyo Edge 01",
+        serverAddress = "Server",
+        serverAddressPlaceholder = "edge.example.com or IP",
+        port = "Port",
+        probeRunning = "Testing TCP reachability…",
+        probeAction = "Test Reachability",
+        probeStatusTesting = "Testing",
+        probeStatusUntested = "Untested",
+        probeStatusTimeout = "Timeout",
+        sectionParamsTemplate = "{0} Parameters & Security",
+        tlsPaddingPolicy = "TLS Length Padding",
+        paddingMinimal = "Minimal",
+        paddingBalanced = "Balanced",
+        paddingAggressive = "Aggressive",
+        utlsFingerprint = "uTLS Fingerprint",
+        allowInsecure = "Allow Insecure Certificate",
+        allowInsecureSubtitle = "Use only with self-signed test certificates",
+        sectionRelayYaml = "Relay Chain & YAML Mounts",
+        relayNodeLabel = "Upstream Relay",
+        relayNone = "No Relay",
+        injectIntoTemplate = "Mount in {0}",
+        injectSubtitle = "Preserved across subscription refreshes",
+        copyShareUri = "Copy Share URI",
+        showQrShare = "Share QR Code",
+        duplicateNode = "Duplicate Node",
+        deleteNode = "Delete Node"
+    ),
+    ruleEditor = RuleEditorStrings(
+        titleNew = "New Rule",
+        titleEdit = "Edit Rule",
+        sectionType = "Rule Type (10 Native Types)",
+        sectionPattern = "Match Expression",
+        regexValid = "Valid Regex",
+        regexInvalid = "Syntax Error",
+        regexEmptyError = "Regular expression cannot be empty",
+        regexInvalidFallback = "Invalid regular expression",
+        regexPresets = "Common Regex Templates",
+        sandboxTitle = "Live Multi-Domain Sandbox",
+        sandboxHit = "Match",
+        sandboxMiss = "No Match",
+        sandboxPlaceholder = "Add domain, e.g. api.openai.com",
+        sectionTargetScope = "Target & Scope",
+        targetLabel = "Route Target",
+        scopeLabel = "Rule Scope",
+        scopeCurrent = "This Profile",
+        scopeGlobal = "Global",
+        priorityLabel = "Priority",
+        priorityTop = "Pin Top",
+        priorityBottom = "Append",
+        noResolveSubtitle = "Skip DNS resolution to reduce latency and leaks",
+        noteLabel = "Note",
+        notePlaceholder = "Optional, e.g. Route AI APIs via US",
+        deleteRule = "Delete Rule"
+    ),
+    yamlEditor = YamlEditorStrings(
+        valid = "YAML structure valid",
+        invalidFallback = "Validation failed",
+        summaryTemplate = "{0} nodes · {1} groups · {2} rules"
+    ),
+    settings = SettingsStrings(
+        title = "Settings",
+        sectionLanguage = "Language",
+        languageFollowSystem = "Follow System",
+        languageFollowSystemSubtitleTemplate = "Currently {0}",
+        sectionAppearance = "Appearance & Atmosphere",
+        sectionNetwork = "Network, DNS & Watchdog",
+        fakeIpTitle = "FakeIP & DNS Leak Guard",
+        fakeIpSubtitle = "Encrypt remote DNS lookup to avoid pollution and leaks",
+        lanShareTitle = "LAN Proxy Sharing",
+        lanShareSubtitle = "Allow devices on the same Wi-Fi to share the local port",
+        ipv6Title = "IPv6 Routing",
+        ipv6Subtitle = "Forward IPv6 tunnel traffic on dual-stack networks",
+        udpFallbackTitle = "UDP Auto Fallback",
+        udpFallbackSubtitle = "Fall back smoothly to TCP when heavy loss is detected",
+        proxySubTitle = "Update Subscriptions via Proxy",
+        proxySubSubtitle = "Safely fetch updates through the tunnel with anti-loop isolation",
+        watchdogTitle = "Engine Watchdog",
+        watchdogSubtitle = "Restart crashed sidecar engines within 200ms",
+        autoStartTitle = "Connect on Boot",
+        autoStartSubtitle = "Resume the last active tunnel after device restart",
+        sectionBackupSystem = "Backup & System Integration",
+        exportBackupTitle = "Export Profiles & Overlays",
+        exportBackupSubtitle = "Copy a .serein snapshot to the clipboard",
+        alwaysOnTitle = "System Always-on VPN",
+        alwaysOnSubtitle = "Open Android VPN settings for kill-switch protection",
+        openSystem = "Open",
+        sectionMaintenance = "Maintenance & Compliance",
+        resetStarter = "Restore Sample Profiles",
+        clearEmpty = "Clear All Profiles (Preview Empty State)",
+        complianceTitle = "Serein · GPL-3.0 Open Source",
+        complianceSubtitle = "eu.w0x7ce.serein · Zero logs · Zero DCL · 16 KB page aligned"
+    ),
+    perApp = PerAppStrings(
+        title = "Per-App Split Tunnel",
+        descriptionTemplate = "Enabled apps bypass the Serein tunnel and connect directly ({0} direct).",
+        searchPlaceholder = "Search app name or package",
+        allProxy = "Proxy All",
+        allDirect = "Direct All",
+        sectionInstalledTemplate = "Installed Apps ({0})",
+        emptyMatch = "No matching apps"
+    ),
+    qr = QrStrings(
+        scannerTitle = "Scan QR Code",
+        galleryError = "No valid QR code found in image",
+        permissionTitle = "Camera Permission Required",
+        permissionBody = "Or choose a QR code screenshot from your photo library below.",
+        grantCamera = "Allow Camera",
+        torchOff = "Off",
+        torchOn = "Light",
+        scannerHint = "Supports AnyTLS · Mieru · VLESS · Hysteria2 · SS · Trojan · WireGuard · Naive & subscriptions",
+        pickFromGallery = "Scan from Photos",
+        shareTitle = "Share Node QR",
+        shareContentDesc = "Node share QR code",
+        copyShareUri = "Copy Share URI"
+    ),
+    sheets = SheetStrings(
+        switchProfileTitle = "Switch Profile",
+        profileRowMetaTemplate = "{0} groups · {1} custom rules",
+        pureVaultTitle = "Self-Hosted Vault",
+        pureVaultMetaTemplate = "No YAML groups · {0} local nodes",
+        addTitle = "Add",
+        addScanQrTitle = "Scan QR Code",
+        addScanQrSubtitle = "Use camera or photos to import URIs and subscriptions",
+        addClipboardTitle = "Import from Clipboard",
+        addClipboardSubtitle = "Auto-detect AnyTLS / Mieru / VLESS / Clash YAML",
+        addNewNodeTitle = "New Protocol Node",
+        addNewNodeSubtitle = "AnyTLS · Mieru · VLESS-REALITY · Hysteria2 · Naive",
+        addImportYamlTitle = "Import Clash YAML",
+        addImportYamlSubtitle = "Fetch from subscription URL or paste YAML directly",
+        addNewRuleTitle = "New Routing Rule",
+        addNewRuleSubtitle = "DOMAIN-REGEX · IP-CIDR · GeoSite · Package name",
+        importYamlTitle = "Import Clash YAML",
+        importDefaultName = "Subscription.yaml",
+        importNameLabel = "Name",
+        importUrlLabel = "URL",
+        importUrlPlaceholder = "Optional https://...",
+        importFetchUrl = "Fetch URL",
+        importConfirm = "Import YAML",
+        importFallbackName = "Subscription.yaml",
+        ruleSetDirect = "Route Direct (DIRECT)",
+        ruleSetReject = "Block Traffic (REJECT)",
+        ruleSetTargetTemplate = "Route via \"{0}\"",
+        consentTitle = "Allow Encrypted Tunnel",
+        consentBody = "Serein uses Android VpnService to create a local encrypted tunnel and forward traffic to servers you configure. It is open source, zero-log, ships no built-in public nodes, and never alters ads or third-party traffic.",
+        consentDeny = "Not Now",
+        consentAccept = "Agree & Continue"
+    ),
+    vpn = VpnStrings(
+        serviceLabel = "Serein Tunnel Service",
+        channelName = "Serein VPN Tunnel",
+        channelDesc = "Displays active Serein encrypted tunnel status and quick disconnect control.",
+        disconnectAction = "Disconnect",
+        tileDisconnected = "Disconnected",
+        tileConnecting = "Connecting…",
+        statusNoNodeError = "No active node. Import a subscription or add a node first.",
+        statusHotSwapping = "Switching node…",
+        statusEstablishing = "Establishing tunnel…",
+        statusTunDenied = "System denied VPN TUN interface. Please confirm VPN permission.",
+        statusTunProtectedTemplate = "TUN Protected · {0}",
+        statusLocalProxyTemplate = "Local Proxy 127.0.0.1:{0}",
+        statusTunGuardingTemplate = "{0} · TUN Active",
+        statusStartFailed = "Failed to start VPN"
+    ),
+    toasts = ToastStrings(
+        disconnected = "Tunnel disconnected",
+        importOrCreateFirst = "Import a YAML profile or create a node first",
+        vpnPermissionDenied = "VPN permission was not granted",
+        noConnectableNode = "No connectable node selected",
+        connectingTemplate = "Connecting to {0}",
+        switchedProfileTemplate = "Switched to {0}",
+        hotSwitchedTemplate = "Switched live to {0}",
+        switchedModeTemplate = "Mode set to {0}",
+        probeDoneTemplate = "Test complete · {0}/{1} reachable",
+        nodeSavedTemplate = "Saved node {0}",
+        nodeCopySuffix = " Copy",
+        nodeDuplicated = "Node duplicated",
+        nodeDeleted = "Node deleted",
+        qrEmpty = "QR code is empty",
+        fetchingSubscription = "Fetching subscription…",
+        qrProfileName = "Scanned-Sub.yaml",
+        qrYamlName = "Scanned-Config.yaml",
+        importedYamlTemplate = "Imported YAML ({0} nodes)",
+        yamlImportFailed = "YAML import failed",
+        qrNodeImportedTemplate = "Imported {0} ({1})",
+        qrUnsupported = "QR decoded, but format is unsupported",
+        subscribedTemplate = "Subscribed {0} ({1} nodes)",
+        subYamlParseFailed = "Failed to parse subscription YAML",
+        subNodesImportedTemplate = "Imported {0} nodes from subscription",
+        subNoValidNodes = "No valid nodes found in subscription",
+        subFetchFailed = "Failed to fetch subscription",
+        clipboardEmpty = "Clipboard is empty",
+        clipboardYamlName = "Clipboard-Sub.yaml",
+        clipboardImportedTemplate = "Imported {0} nodes from clipboard",
+        clipboardUnrecognized = "No valid node URI or Clash YAML found",
+        yamlInvalid = "Invalid YAML format",
+        refreshedRemoteTemplate = "Refreshed {0}; custom rules kept",
+        remoteMergeFailed = "Failed to merge remote YAML",
+        refreshFailedTemplate = "Refresh failed: {0}",
+        networkError = "Network error",
+        refreshedLocalTemplate = "Refreshed {0}; custom rules kept",
+        refreshFailed = "Refresh failed",
+        yamlApplied = "YAML changes applied",
+        yamlValidationFailed = "YAML validation failed",
+        ruleSaved = "Rule saved",
+        ruleDeleted = "Rule deleted",
+        quickRuleNoteTemplate = "Created from active connection ({0})",
+        quickRuleAddedTemplate = "Rule added: {0} -> {1}",
+        perAppAllDirect = "All apps set to direct",
+        perAppAllProxy = "All apps routed via proxy",
+        appsRefreshed = "App list refreshed",
+        shareUriCopiedTemplate = "Copied {0} share link",
+        backupExported = "Exported .serein backup to clipboard",
+        starterRestored = "Sample profiles restored",
+        profilesCleared = "All profiles cleared",
+        languageChangedTemplate = "Language set to {0}"
+    ),
+    themes = ThemeLabelStrings(
+        daylight = ThemeLabel("Daylight", "Porcelain white with crisp Apple blue"),
+        midnight = ThemeLabel("Midnight", "Quiet obsidian dark with translucent ice blue"),
+        rose = ThemeLabel("Rose", "Twilight blush mist with warm rose crimson"),
+        azure = ThemeLabel("Azure", "Breezy coastal sky with luminous ultramarine"),
+        lavender = ThemeLabel("Lavender", "Soft lilac haze with serene iris violet"),
+        sage = ThemeLabel("Sage", "After-rain mist with balanced emerald green")
+    ),
+    models = ModelLabelStrings(
+        routingModeRule = "Rule Mode",
+        routingModeRuleSub = "Smart routing via overlay, global, and profile rules",
+        routingModeGlobal = "Global Proxy",
+        routingModeGlobalSub = "Forward all traffic through the selected node",
+        routingModeDirect = "Direct Mode",
+        routingModeDirectSub = "Bypass proxy while keeping DNS leak protection",
+        ruleTypeDomainRegex = "Domain Regex",
+        ruleTypeDomainSuffix = "Domain Suffix",
+        ruleTypeDomain = "Exact Domain",
+        ruleTypeDomainKeyword = "Domain Keyword",
+        ruleTypeIpCidr = "IP CIDR",
+        ruleTypeGeosite = "GeoSite",
+        ruleTypeGeoip = "GeoIP Country",
+        ruleTypeDstPort = "Dest Port",
+        ruleTypeProcessName = "Process Name",
+        ruleTypeNetwork = "Transport",
+        engineKindInProcess = "Track A · In-Process Core",
+        engineKindOutOfProcess = "Track B · On-Demand Sidecar",
+        engineKindPlayFeature = "Track B · Play Feature Module",
+        engineMetaById = mapOf(
+            "core-singbox" to "Track A · Go in-process router · 16 KB aligned",
+            "engine-anytls" to "Track B · libengine_anytls.so · 0 MB idle",
+            "engine-mieru" to "Track B · libengine_mieru.so · Multiplexed stealth",
+            "engine-naive" to "Track B · Play Feature · Native Chromium TLS"
+        ),
+        protocols = mapOf(
+            ProtocolType.ANYTLS to ProtocolStrings(
+                subtitle = "Modern lightweight proxy tuned for TLS fingerprints and length padding",
+                fieldLabels = mapOf(
+                    "password" to "Password",
+                    "sni" to "TLS SNI",
+                    "alpn" to "ALPN",
+                    "idleSessionCheckInterval" to "Idle Check (s)",
+                    "minIdleSession" to "Min Idle Sessions"
+                ),
+                fieldPlaceholders = mapOf(
+                    "password" to "Enter AnyTLS password"
+                )
+            ),
+            ProtocolType.MIERU to ProtocolStrings(
+                subtitle = "Censorship-resistant encrypted transport with multiplexing and obfuscation",
+                fieldLabels = mapOf(
+                    "username" to "Username",
+                    "password" to "Password",
+                    "transport" to "Transport",
+                    "multiplexing" to "Multiplexing",
+                    "mtu" to "MTU"
+                ),
+                fieldPlaceholders = mapOf(
+                    "password" to "Enter Mieru password"
+                )
+            ),
+            ProtocolType.VLESS_REALITY to ProtocolStrings(
+                subtitle = "XTLS Vision + REALITY certificate-less disguise for low latency",
+                fieldLabels = mapOf(
+                    "uuid" to "UUID",
+                    "flow" to "Flow",
+                    "sni" to "SNI",
+                    "publicKey" to "Reality Public Key",
+                    "shortId" to "Short ID (sid)",
+                    "network" to "Transport"
+                ),
+                fieldPlaceholders = mapOf(
+                    "publicKey" to "Base64Url public key",
+                    "shortId" to "e.g. a1b2c3d4"
+                )
+            ),
+            ProtocolType.HYSTERIA2 to ProtocolStrings(
+                subtitle = "QUIC Brutal congestion control tuned for lossy networks",
+                fieldLabels = mapOf(
+                    "password" to "Password",
+                    "sni" to "TLS SNI",
+                    "obfs" to "Obfuscation",
+                    "obfsPassword" to "Obfs Password",
+                    "upMbps" to "Upload (Mbps)",
+                    "downMbps" to "Download (Mbps)"
+                ),
+                fieldPlaceholders = mapOf(
+                    "password" to "Enter Hysteria2 password",
+                    "obfsPassword" to "Required for salamander"
+                )
+            ),
+            ProtocolType.NAIVE_PROXY to ProtocolStrings(
+                subtitle = "Reuses the Chromium network stack for authentic browser TLS/HTTP2",
+                fieldLabels = mapOf(
+                    "username" to "Username",
+                    "password" to "Password",
+                    "scheme" to "Scheme",
+                    "sni" to "TLS SNI",
+                    "extraHeaders" to "Extra Headers"
+                ),
+                fieldPlaceholders = mapOf(
+                    "username" to "Enter username",
+                    "password" to "Enter password"
+                )
+            ),
+            ProtocolType.SHADOWSOCKS to ProtocolStrings(
+                subtitle = "Classic AEAD and 2022-BLAKE3 high-efficiency encrypted proxy",
+                fieldLabels = mapOf(
+                    "cipher" to "Cipher",
+                    "password" to "Password",
+                    "plugin" to "SIP003 Plugin",
+                    "pluginOpts" to "Plugin Options"
+                ),
+                fieldPlaceholders = mapOf(
+                    "password" to "Enter Shadowsocks password"
+                )
+            ),
+            ProtocolType.WIREGUARD to ProtocolStrings(
+                subtitle = "Minimal L3 encrypted tunnel ideal for fixed low-latency links",
+                fieldLabels = mapOf(
+                    "privateKey" to "Private Key",
+                    "peerPublicKey" to "Peer Public Key",
+                    "localAddress" to "Local Address",
+                    "reserved" to "Reserved Bytes",
+                    "mtu" to "MTU"
+                )
+            ),
+            ProtocolType.TROJAN to ProtocolStrings(
+                subtitle = "Lightweight proxy disguised as standard HTTPS traffic",
+                fieldLabels = mapOf(
+                    "password" to "Password",
+                    "sni" to "TLS SNI",
+                    "alpn" to "ALPN",
+                    "network" to "Transport"
+                ),
+                fieldPlaceholders = mapOf(
+                    "password" to "Enter Trojan password"
+                )
+            )
+        ),
+        regexPresets = mapOf(
+            "preset-ai-apis" to RegexPresetStrings(
+                label = "AI Services & APIs",
+                description = "Matches OpenAI, Claude, Gemini and subdomains"
+            ),
+            "preset-streaming-cdn" to RegexPresetStrings(
+                label = "Streaming & CDNs",
+                description = "Routes major streaming playback and CDN domains"
+            ),
+            "preset-dev-registries" to RegexPresetStrings(
+                label = "Dev Registries",
+                description = "Accelerates GitHub, npm, PyPI, Cargo and Go modules"
+            ),
+            "preset-cn-banks-direct" to RegexPresetStrings(
+                label = "Banks & Payments",
+                description = "Keeps banking and payment hosts on direct routing"
+            ),
+            "preset-ad-trackers" to RegexPresetStrings(
+                label = "Ads & Telemetry",
+                description = "Blocks common ad and telemetry subdomain prefixes"
+            ),
+            "preset-lan-local" to RegexPresetStrings(
+                label = "LAN & mDNS Local",
+                description = "Routes local network and internal hostnames direct"
+            )
+        )
+    ),
+    starter = StarterStrings(
+        auroraProfileName = "Aurora Cloud · Primary",
+        auroraUpdatedLabel = "12 min ago",
+        auroraAiRuleNote = "Route AI services via dedicated group",
+        auroraLanRuleNote = "Direct LAN subnets without DNS lookup",
+        workProfileName = "Engineering Mesh · Work",
+        workUpdatedLabel = "2 hours ago",
+        workInternalRuleNote = "Keep internal corporate domains direct",
+        pureVaultProfileName = "Self-Hosted Vault",
+        pureVaultUpdatedLabel = "Local node library",
+        globalAdRuleNote = "Block common telemetry and ad subdomains globally",
+        globalPrivateRuleNote = "Keep private IP ranges direct globally",
+        globalQuicRuleNote = "Sample port rule (disabled by default)",
+        sampleAlipayName = "Alipay",
+        sampleWechatName = "WeChat"
+    )
+)

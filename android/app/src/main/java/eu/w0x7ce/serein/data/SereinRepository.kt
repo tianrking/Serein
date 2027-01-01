@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.PerAppItem
 import eu.w0x7ce.serein.model.PolicyGroup
@@ -522,6 +523,8 @@ class SereinRepository(private val context: Context) {
 
     fun setTheme(themeId: SereinThemeId) = updateSettings { it.copy(themeId = themeId) }
 
+    fun setLanguage(languageTag: String) = updateSettings { it.copy(languageTag = languageTag) }
+
     fun setRoutingMode(mode: RoutingMode) = updateSettings { it.copy(routingMode = mode) }
 
     fun acceptVpnConsent() = updateSettings { it.copy(vpnConsentAccepted = true) }
@@ -626,7 +629,10 @@ class SereinRepository(private val context: Context) {
     // region Reset & Empty State
 
     fun resetToStarterData() {
-        val seeded = StarterDataFactory.createStarterSnapshot()
+        val currentSettings = _snapshot.value.settings
+        val seeded = StarterDataFactory.createStarterSnapshot(currentSettings.languageTag).copy(
+            settings = currentSettings
+        )
         _snapshot.value = seeded
         persistSnapshotAsync(seeded)
     }
@@ -689,6 +695,7 @@ class SereinRepository(private val context: Context) {
                 prefs[KEY_AUTO_START] = snapshot.settings.autoStartOnBoot
                 prefs[KEY_VPN_CONSENT] = snapshot.settings.vpnConsentAccepted
                 prefs[KEY_THEME_ID] = snapshot.settings.themeId.name
+                prefs[KEY_LANGUAGE_TAG] = snapshot.settings.languageTag
                 snapshot.activeProfileId?.let { prefs[KEY_ACTIVE_PROFILE] = it }
                     ?: prefs.remove(KEY_ACTIVE_PROFILE)
             }
@@ -730,6 +737,7 @@ class SereinRepository(private val context: Context) {
         private val KEY_AUTO_START = booleanPreferencesKey("auto_start_on_boot")
         private val KEY_VPN_CONSENT = booleanPreferencesKey("vpn_consent_accepted")
         private val KEY_THEME_ID = stringPreferencesKey("theme_id")
+        private val KEY_LANGUAGE_TAG = stringPreferencesKey("language_tag")
         private val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile_id")
     }
 }
@@ -824,7 +832,7 @@ rules:
   - MATCH,Work Route
 """
 
-    fun createStarterSnapshot(): SereinSnapshot {
+    fun createStarterSnapshot(languageTag: String = SereinStringPackRegistry.SYSTEM_TAG): SereinSnapshot {
         val vaultNodes = listOf(
             NodeConfig(
                 id = "vault-jp-anytls",
@@ -912,15 +920,16 @@ rules:
             }
         }
 
+        val starter = SereinStringPackRegistry.resolve(languageTag).starter
         val auroraProfile = YamlProfile(
             id = "prof-aurora",
             type = ProfileType.YAML,
-            name = "Aurora Cloud · 主力订阅",
+            name = starter.auroraProfileName,
             subscriptionUrl = "https://sub.aurora.example/clash/v2?token=demo",
             usedGb = 68.4,
             totalGb = 300.0,
             resetDays = 14,
-            lastUpdatedLabel = "12 分钟前",
+            lastUpdatedLabel = starter.auroraUpdatedLabel,
             groups = auroraGroups,
             nodes = auroraNodes,
             injectedVaultIds = listOf("vault-jp-anytls"),
@@ -933,7 +942,7 @@ rules:
                     enabled = true,
                     isGlobal = false,
                     priorityTop = true,
-                    note = "优先走 AI 专用分组"
+                    note = starter.auroraAiRuleNote
                 ),
                 RoutingRule(
                     id = "ovl-lan-cidr",
@@ -944,7 +953,7 @@ rules:
                     noResolve = true,
                     isGlobal = false,
                     priorityTop = true,
-                    note = "局域网段免 DNS 解析直连"
+                    note = starter.auroraLanRuleNote
                 )
             ),
             yamlSource = STARTER_YAML_AURORA.trim()
@@ -954,12 +963,12 @@ rules:
         val workProfile = YamlProfile(
             id = "prof-work",
             type = ProfileType.YAML,
-            name = "Engineering Mesh · 办公订阅",
+            name = starter.workProfileName,
             subscriptionUrl = "https://mesh.work.example/profile.yaml",
             usedGb = 19.2,
             totalGb = 100.0,
             resetDays = 22,
-            lastUpdatedLabel = "2 小时前",
+            lastUpdatedLabel = starter.workUpdatedLabel,
             groups = workParsed.groups,
             nodes = workParsed.nodes.mapIndexed { idx, n -> n.copy(latencyMs = if (idx == 0) 152 else 171) },
             injectedVaultIds = emptyList(),
@@ -972,7 +981,7 @@ rules:
                     enabled = true,
                     isGlobal = false,
                     priorityTop = true,
-                    note = "公司内网域名直连"
+                    note = starter.workInternalRuleNote
                 )
             ),
             yamlSource = STARTER_YAML_WORK.trim()
@@ -981,8 +990,8 @@ rules:
         val pureVaultProfile = YamlProfile(
             id = "prof-pure-vault",
             type = ProfileType.PURE_VAULT,
-            name = "自建节点 · 纯净模式",
-            lastUpdatedLabel = "本地节点库"
+            name = starter.pureVaultProfileName,
+            lastUpdatedLabel = starter.pureVaultUpdatedLabel
         )
 
         val globalRules = listOf(
@@ -994,7 +1003,7 @@ rules:
                 enabled = true,
                 isGlobal = true,
                 priorityTop = true,
-                note = "全局拦截常见遥测与广告子域"
+                note = starter.globalAdRuleNote
             ),
             RoutingRule(
                 id = "glb-private-geoip",
@@ -1005,7 +1014,7 @@ rules:
                 noResolve = true,
                 isGlobal = true,
                 priorityTop = true,
-                note = "私有地址全局直连"
+                note = starter.globalPrivateRuleNote
             ),
             RoutingRule(
                 id = "glb-quic-port",
@@ -1015,13 +1024,13 @@ rules:
                 enabled = false,
                 isGlobal = true,
                 priorityTop = false,
-                note = "示例端口规则（默认关闭）"
+                note = starter.globalQuicRuleNote
             )
         )
 
         val starterPerApp = listOf(
-            PerAppItem("com.eg.android.AlipayGphone", "支付宝", directBypass = true),
-            PerAppItem("com.tencent.mm", "微信", directBypass = true),
+            PerAppItem("com.eg.android.AlipayGphone", starter.sampleAlipayName, directBypass = true),
+            PerAppItem("com.tencent.mm", starter.sampleWechatName, directBypass = true),
             PerAppItem("com.android.chrome", "Chrome", directBypass = false),
             PerAppItem("org.telegram.messenger", "Telegram", directBypass = false),
             PerAppItem("com.github.android", "GitHub", directBypass = false)
@@ -1036,7 +1045,7 @@ rules:
             globalRules = globalRules,
             perAppItems = starterPerApp,
             engines = ProtocolSchemaCatalog.defaultEngines,
-            settings = SereinSettings()
+            settings = SereinSettings(languageTag = languageTag)
         )
     }
 }

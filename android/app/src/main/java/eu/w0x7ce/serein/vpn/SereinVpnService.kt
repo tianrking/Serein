@@ -21,6 +21,8 @@ import eu.w0x7ce.serein.R
 import eu.w0x7ce.serein.SereinApp
 import eu.w0x7ce.serein.core.ClashApiTelemetryClient
 import eu.w0x7ce.serein.core.SingBoxConfigCompiler
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
+import eu.w0x7ce.serein.i18n.SereinStrings
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.ProtocolType
@@ -33,8 +35,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import java.util.Locale
 
 /**
@@ -65,6 +65,21 @@ class SereinVpnService : VpnService() {
             ACTION_HOT_SWAP -> {
                 startOrSwapTunnel(intent, isHotSwap = true)
             }
+            ACTION_REFRESH_LOCALE -> {
+                ensureNotificationChannel()
+                val active = TunnelStateBus.state.value
+                if (active.isActive && active.activeProtocol != null) {
+                    val strings = currentStrings()
+                    val port = active.localSocksPort
+                    val label = if (tunInterface != null) {
+                        strings.fmt(strings.vpn.statusTunGuardingTemplate, active.activeProtocol.displayName)
+                    } else {
+                        strings.fmt(strings.vpn.statusLocalProxyTemplate, port)
+                    }
+                    updateNotification(active.activeNodeName, active.activeProtocol, label)
+                }
+                return START_STICKY
+            }
             ACTION_START, null -> {
                 startOrSwapTunnel(intent, isHotSwap = false)
             }
@@ -84,10 +99,17 @@ class SereinVpnService : VpnService() {
         super.onDestroy()
     }
 
+    private fun currentStrings(): SereinStrings {
+        val tag = (application as? SereinApp)?.repository?.snapshot?.value?.settings?.languageTag
+            ?: SereinStringPackRegistry.SYSTEM_TAG
+        return SereinStringPackRegistry.resolve(tag)
+    }
+
     private fun startOrSwapTunnel(intent: Intent?, isHotSwap: Boolean) {
         val app = application as SereinApp
         val repo = app.repository
         val snapshot = repo.snapshot.value
+        val strings = SereinStringPackRegistry.resolve(snapshot.settings.languageTag)
         val fallbackNode = repo.activeSelectedNode(snapshot)
 
         val nodeId = intent?.getStringExtra(EXTRA_NODE_ID) ?: fallbackNode?.id
@@ -97,7 +119,7 @@ class SereinVpnService : VpnService() {
             TunnelStateBus.update {
                 it.copy(
                     status = TunnelStatus.ERROR,
-                    errorMessage = "当前没有可用节点，请先导入订阅或添加自建节点"
+                    errorMessage = strings.vpn.statusNoNodeError
                 )
             }
             stopSelf()
@@ -128,7 +150,7 @@ class SereinVpnService : VpnService() {
         promoteToForeground(
             nodeName = node.name,
             protocol = node.protocol,
-            speedLabel = if (isHotSwap) "正在热切换…" else "正在建立安全隧道…"
+            speedLabel = if (isHotSwap) strings.vpn.statusHotSwapping else strings.vpn.statusEstablishing
         )
 
         serviceScope.launch {
@@ -156,13 +178,13 @@ class SereinVpnService : VpnService() {
                 var clashApiPort = 0
                 var exposedPort = sidecarHandle?.localPort ?: 10808
 
-                if (engineManager.goCoreBridge.isAvailable()) {
-                    // Full native TUN mode via gomobile `libcore.aar` (when built with NDK r28+)
+                if (engineManager.goCoreBridge.isAvailable() && engineManager.goCoreBridge.supportsTun()) {
+                    // Full native TUN mode via gomobile `libcore.aar` (only when a real sing-box backend is registered)
                     val pfd = establishTunInterface(
                         fakeIpDns = fakeIpDns,
                         ipv6Enabled = ipv6Enabled,
                         bypassPackages = bypassPackages
-                    ) ?: error("系统拒绝建立 VPN TUN 接口，请确认已授予 VPN 权限")
+                    ) ?: error(strings.vpn.statusTunDenied)
 
                     val previousTun = tunInterface
                     tunInterface = pfd
@@ -183,11 +205,19 @@ class SereinVpnService : VpnService() {
                             includeTunInbound = true
                         )
                     )
-                    nativeCoreStarted = engineManager.goCoreBridge
-                        .startCore(pfd.fd, singboxJson)
-                        .isSuccess
-                    exposedPort = 10808
-                } else {
+                    val startRes = engineManager.goCoreBridge.startCore(pfd.fd, singboxJson)
+                    if (startRes.isSuccess) {
+                        nativeCoreStarted = true
+                        exposedPort = 10808
+                    } else {
+                        Log.w(TAG, "Native TUN core failed; falling back to safe local mixed proxy.", startRes.exceptionOrNull())
+                        runCatching { tunInterface?.close() }
+                        tunInterface = null
+                        clashApiPort = 0
+                    }
+                }
+
+                if (!nativeCoreStarted) {
                     // Pure-Go sidecar mode using bundled 16KB-aligned `libengine_singbox.so`:
                     // exposes a REAL working mixed SOCKS5+HTTP proxy + Clash API without creating
                     // a dead undrained TUN interface that would blackhole the phone's network.
@@ -233,9 +263,9 @@ class SereinVpnService : VpnService() {
                 }
 
                 val modeHint = if (tunInterface != null) {
-                    "TUN 已保护 · ${node.protocol.displayName}"
+                    strings.fmt(strings.vpn.statusTunProtectedTemplate, node.protocol.displayName)
                 } else {
-                    "本地代理 127.0.0.1:$exposedPort"
+                    strings.fmt(strings.vpn.statusLocalProxyTemplate, exposedPort)
                 }
                 promoteToForeground(
                     nodeName = node.name,
@@ -249,7 +279,7 @@ class SereinVpnService : VpnService() {
                 TunnelStateBus.update {
                     it.copy(
                         status = TunnelStatus.ERROR,
-                        errorMessage = err.message ?: "启动 VPN 失败"
+                        errorMessage = err.message ?: strings.vpn.statusStartFailed
                     )
                 }
                 requestTileRefresh()
@@ -334,11 +364,12 @@ class SereinVpnService : VpnService() {
                 } else {
                     lastTimeMs = nowMs
                     if (tick % 4 == 0) {
+                        val strings = currentStrings()
                         val port = TunnelStateBus.state.value.localSocksPort
                         val statusText = if (tunInterface != null) {
-                            "${node.protocol.displayName} · TUN 守护中"
+                            strings.fmt(strings.vpn.statusTunGuardingTemplate, node.protocol.displayName)
                         } else {
-                            "本地代理 127.0.0.1:$port"
+                            strings.fmt(strings.vpn.statusLocalProxyTemplate, port)
                         }
                         updateNotification(node.name, node.protocol, statusText)
                     }
@@ -421,7 +452,7 @@ class SereinVpnService : VpnService() {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 0,
-                getString(R.string.vpn_notification_disconnect),
+                currentStrings().vpn.disconnectAction,
                 disconnectPendingIntent
             )
             .build()
@@ -429,12 +460,13 @@ class SereinVpnService : VpnService() {
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
+        val strings = currentStrings()
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.vpn_notification_channel_name),
+            strings.vpn.channelName,
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = getString(R.string.vpn_notification_channel_desc)
+            description = strings.vpn.channelDesc
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -447,24 +479,6 @@ class SereinVpnService : VpnService() {
                 ComponentName(this, SereinTileService::class.java)
             )
         }
-    }
-
-    private fun buildCoreConfigJson(
-        node: NodeConfig,
-        localEnginePort: Int,
-        fakeIpDns: Boolean,
-        ipv6Enabled: Boolean
-    ): String {
-        return buildJsonObject {
-            put("nodeId", JsonPrimitive(node.id))
-            put("protocol", JsonPrimitive(node.protocol.name))
-            put("engineId", JsonPrimitive(node.engineId))
-            put("localSocksPort", JsonPrimitive(localEnginePort))
-            put("host", JsonPrimitive(node.host))
-            put("port", JsonPrimitive(node.port))
-            put("fakeIpDns", JsonPrimitive(fakeIpDns))
-            put("ipv6Enabled", JsonPrimitive(ipv6Enabled))
-        }.toString()
     }
 
     private fun formatBytes(bytes: Long): String {
@@ -493,6 +507,7 @@ class SereinVpnService : VpnService() {
         const val ACTION_START = "eu.w0x7ce.serein.action.VPN_START"
         const val ACTION_STOP = "eu.w0x7ce.serein.action.VPN_STOP"
         const val ACTION_HOT_SWAP = "eu.w0x7ce.serein.action.VPN_HOT_SWAP"
+        const val ACTION_REFRESH_LOCALE = "eu.w0x7ce.serein.action.VPN_REFRESH_LOCALE"
 
         const val EXTRA_NODE_ID = "extra_node_id"
         const val EXTRA_IPV6_ENABLED = "extra_ipv6_enabled"
@@ -525,6 +540,13 @@ class SereinVpnService : VpnService() {
                 action = ACTION_STOP
             }
             context.startService(intent)
+        }
+
+        fun refreshLocale(context: Context) {
+            val intent = Intent(context, SereinVpnService::class.java).apply {
+                action = ACTION_REFRESH_LOCALE
+            }
+            runCatching { context.startService(intent) }
         }
 
         private fun buildControlIntent(

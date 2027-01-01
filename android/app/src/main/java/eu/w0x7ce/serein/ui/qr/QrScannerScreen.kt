@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +74,7 @@ fun QrScannerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val strings = LocalSereinStrings.current
 
     var hasPermission by remember {
         mutableStateOf(
@@ -104,7 +106,7 @@ fun QrScannerScreen(
                         onDecoded(decoded)
                     }
                 } else {
-                    onGalleryError("未在图片中识别到有效二维码")
+                    onGalleryError(strings.qr.galleryError)
                 }
             }
         }
@@ -226,14 +228,14 @@ fun QrScannerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "需要相机权限以扫描二维码",
+                    text = strings.qr.permissionTitle,
                     color = Color.White,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "也可以直接点击下方「从相册识别」导入二维码截图",
+                    text = strings.qr.permissionBody,
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -245,7 +247,7 @@ fun QrScannerScreen(
                     modifier = Modifier.clickable { permissionLauncher.launch(Manifest.permission.CAMERA) }
                 ) {
                     Text(
-                        text = "授予相机权限",
+                        text = strings.qr.grantCamera,
                         color = Color.Black,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -270,7 +272,7 @@ fun QrScannerScreen(
                 modifier = Modifier.clickable(onClick = onCancel)
             ) {
                 Text(
-                    text = "取消",
+                    text = strings.common.cancel,
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -278,7 +280,7 @@ fun QrScannerScreen(
                 )
             }
             Text(
-                text = "扫一扫导入",
+                text = strings.qr.scannerTitle,
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
@@ -292,7 +294,7 @@ fun QrScannerScreen(
                 }
             ) {
                 Text(
-                    text = if (torchOn) "关灯" else "补光",
+                    text = if (torchOn) strings.qr.torchOff else strings.qr.torchOn,
                     color = if (torchOn) Color.Black else Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -312,7 +314,7 @@ fun QrScannerScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "支持 AnyTLS · Mieru · VLESS · Hysteria2 · SS · Trojan · WireGuard · Naive 及订阅链接",
+                text = strings.qr.scannerHint,
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
@@ -329,7 +331,7 @@ fun QrScannerScreen(
                     }
             ) {
                 Text(
-                    text = "从相册识别二维码",
+                    text = strings.qr.pickFromGallery,
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,

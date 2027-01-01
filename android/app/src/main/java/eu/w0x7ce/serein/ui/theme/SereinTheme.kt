@@ -18,26 +18,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import eu.w0x7ce.serein.i18n.LocalSereinLanguageTag
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import eu.w0x7ce.serein.model.SereinThemeId
+import java.util.Locale
 
 @Immutable
 data class SereinPalette(
     val themeId: SereinThemeId,
-    val zhName: String,
-    val subtitle: String,
+    val defaultName: String,
+    val defaultSubtitle: String,
     val swatchLight: Color,
     val swatchAccent: Color,
     val canvas: Color,
@@ -61,8 +70,8 @@ object SereinPalettes {
 
     val Daylight = SereinPalette(
         themeId = SereinThemeId.DAYLIGHT,
-        zhName = "晨白",
-        subtitle = "纯净柔和的高级瓷白与苹果蓝",
+        defaultName = "Daylight",
+        defaultSubtitle = "Porcelain white with crisp Apple blue",
         swatchLight = Color(0xFFFFFFFF),
         swatchAccent = Color(0xFF0071E3),
         canvas = Color(0xFFF5F5F7),
@@ -84,8 +93,8 @@ object SereinPalettes {
 
     val Midnight = SereinPalette(
         themeId = SereinThemeId.MIDNIGHT,
-        zhName = "午夜",
-        subtitle = "深邃静谧的曜黑与清透冰蓝",
+        defaultName = "Midnight",
+        defaultSubtitle = "Quiet obsidian dark with translucent ice blue",
         swatchLight = Color(0xFF12141A),
         swatchAccent = Color(0xFF4DA3FF),
         canvas = Color(0xFF0A0B0E),
@@ -107,8 +116,8 @@ object SereinPalettes {
 
     val Rose = SereinPalette(
         themeId = SereinThemeId.ROSE,
-        zhName = "玫瑰云霞",
-        subtitle = "暮色薄雾粉与温润玫瑰绯",
+        defaultName = "Rose",
+        defaultSubtitle = "Twilight blush mist with warm rose crimson",
         swatchLight = Color(0xFFF8D7E2),
         swatchAccent = Color(0xFFC44569),
         canvas = Color(0xFFFAF4F6),
@@ -130,8 +139,8 @@ object SereinPalettes {
 
     val Azure = SereinPalette(
         themeId = SereinThemeId.AZURE,
-        zhName = "蔚蓝海风",
-        subtitle = "微晴海天蓝与澄澈群青",
+        defaultName = "Azure",
+        defaultSubtitle = "Breezy coastal sky with luminous ultramarine",
         swatchLight = Color(0xFFD5E8FB),
         swatchAccent = Color(0xFF1B6FD8),
         canvas = Color(0xFFF2F7FC),
@@ -153,8 +162,8 @@ object SereinPalettes {
 
     val Lavender = SereinPalette(
         themeId = SereinThemeId.LAVENDER,
-        zhName = "暮色薰衣草",
-        subtitle = "优雅紫丁香与柔和鸢尾紫",
+        defaultName = "Lavender",
+        defaultSubtitle = "Soft lilac haze with serene iris violet",
         swatchLight = Color(0xFFE2D9F8),
         swatchAccent = Color(0xFF6D4CD6),
         canvas = Color(0xFFF6F3FB),
@@ -176,8 +185,8 @@ object SereinPalettes {
 
     val Sage = SereinPalette(
         themeId = SereinThemeId.SAGE,
-        zhName = "青玉森雾",
-        subtitle = "雨后青岚与温润翡翠绿",
+        defaultName = "Sage",
+        defaultSubtitle = "After-rain mist with balanced emerald green",
         swatchLight = Color(0xFFD5EFE3),
         swatchAccent = Color(0xFF2A8865),
         canvas = Color(0xFFF3F7F5),
@@ -262,8 +271,23 @@ private val SereinTypography = Typography(
 @Composable
 fun SereinTheme(
     themeId: SereinThemeId,
+    languageTag: String = SereinStringPackRegistry.SYSTEM_TAG,
     content: @Composable () -> Unit
 ) {
+    val configuration = LocalConfiguration.current
+    val systemLocale = remember(configuration) {
+        configuration.locales.get(0) ?: Locale.getDefault()
+    }
+    val registryVersion by SereinStringPackRegistry.registryVersion.collectAsState()
+    val resolvedStrings = remember(languageTag, systemLocale, registryVersion) {
+        SereinStringPackRegistry.resolve(languageTag, systemLocale)
+    }
+    val layoutDirection = if (resolvedStrings.languageSpec.isRtl) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
+
     val target = SereinPalettes.forId(themeId)
     val animSpec = tween<Color>(durationMillis = 280)
 
@@ -335,7 +359,12 @@ fun SereinTheme(
         )
     }
 
-    CompositionLocalProvider(LocalSereinPalette provides animatedPalette) {
+    CompositionLocalProvider(
+        LocalSereinPalette provides animatedPalette,
+        LocalSereinStrings provides resolvedStrings,
+        LocalSereinLanguageTag provides resolvedStrings.languageSpec.tag,
+        LocalLayoutDirection provides layoutDirection
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = SereinTypography,

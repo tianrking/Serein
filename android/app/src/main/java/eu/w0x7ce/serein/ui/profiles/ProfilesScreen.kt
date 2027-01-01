@@ -39,7 +39,10 @@ import eu.w0x7ce.serein.data.ClashYamlParser
 import eu.w0x7ce.serein.data.RuleEvalInput
 import eu.w0x7ce.serein.data.RuleEvalResult
 import eu.w0x7ce.serein.data.RuleEvaluator
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
+import eu.w0x7ce.serein.i18n.SereinStrings
 import eu.w0x7ce.serein.model.ProfileType
+import eu.w0x7ce.serein.model.RoutingMode
 import eu.w0x7ce.serein.model.RoutingRule
 import eu.w0x7ce.serein.model.SereinSnapshot
 import eu.w0x7ce.serein.model.YamlProfile
@@ -67,6 +70,7 @@ fun ProfilesScreen(
     onToggleRule: (RoutingRule) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val yamlProfiles = remember(snapshot.profiles) {
         snapshot.profiles.filter { it.type == ProfileType.YAML }
     }
@@ -105,13 +109,13 @@ fun ProfilesScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "多配置独立隔离",
+                        text = strings.profiles.subtitle,
                         color = palette.muted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "配置",
+                        text = strings.profiles.title,
                         color = palette.ink,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -120,7 +124,7 @@ fun ProfilesScreen(
                 }
 
                 Text(
-                    text = "导入 YAML",
+                    text = strings.profiles.importYaml,
                     color = palette.accent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -138,7 +142,7 @@ fun ProfilesScreen(
         // Profiles Inset Grouped Card
         item(key = "profiles-list") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeaderRow(title = "配置文件")
+                SectionHeaderRow(title = strings.profiles.sectionProfiles)
                 InsetGroupedCard {
                     yamlProfiles.forEachIndexed { index, profile ->
                         val isActive = profile.id == activeProfile?.id
@@ -170,7 +174,7 @@ fun ProfilesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "纯自建模式",
+                                    text = strings.profiles.pureVaultMode,
                                     color = palette.ink,
                                     fontSize = 15.sp,
                                     fontWeight = if (isPureVaultActive) FontWeight.SemiBold else FontWeight.Medium
@@ -180,13 +184,13 @@ fun ProfilesScreen(
                                 }
                             }
                             Text(
-                                text = "${snapshot.vaultNodes.size} 个本地协议节点 · 无订阅依赖",
+                                text = strings.fmt(strings.profiles.pureVaultMetaTemplate, snapshot.vaultNodes.size),
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
                         }
                         Text(
-                            text = if (isPureVaultActive) "当前使用" else "切换",
+                            text = if (isPureVaultActive) strings.profiles.activeBadge else strings.profiles.switchAction,
                             color = if (isPureVaultActive) palette.muted else palette.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -199,7 +203,7 @@ fun ProfilesScreen(
         // Routing Tools (Per-App + Inline Real RuleEvaluator Domain Tester)
         item(key = "profiles-tools") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeaderRow(title = "分流工具")
+                SectionHeaderRow(title = strings.profiles.sectionTools)
                 InsetGroupedCard {
                     Row(
                         modifier = Modifier
@@ -210,7 +214,7 @@ fun ProfilesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "分应用代理",
+                            text = strings.profiles.perAppProxy,
                             color = palette.ink,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
@@ -220,7 +224,7 @@ fun ProfilesScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "$directAppCount 个直连",
+                                text = strings.fmt(strings.profiles.directCountTemplate, directAppCount),
                                 color = palette.muted,
                                 fontSize = 13.sp
                             )
@@ -243,13 +247,13 @@ fun ProfilesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "域名命中测试",
+                                text = strings.profiles.domainTester,
                                 color = palette.ink,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = activeProfile?.name ?: "全局规则",
+                                text = activeProfile?.name ?: strings.profiles.globalRulesLabel,
                                 color = palette.muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -286,7 +290,7 @@ fun ProfilesScreen(
                                     decorationBox = { inner ->
                                         if (testDomain.isEmpty()) {
                                             Text(
-                                                text = "输入域名验证分流规则",
+                                                text = strings.profiles.domainTesterPlaceholder,
                                                 color = palette.muted,
                                                 fontSize = 13.sp
                                             )
@@ -304,7 +308,7 @@ fun ProfilesScreen(
                                 color = palette.ink
                             ) {
                                 Text(
-                                    text = "测试",
+                                    text = strings.common.test,
                                     color = palette.card,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
@@ -320,7 +324,7 @@ fun ProfilesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = res.reason,
+                                    text = localizedEvalReason(res, snapshot.settings.routingMode, strings),
                                     color = palette.muted,
                                     fontSize = 12.sp,
                                     maxLines = 2,
@@ -350,10 +354,10 @@ fun ProfilesScreen(
         item(key = "profiles-rules") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeaderRow(
-                    title = "自定义规则",
+                    title = strings.profiles.sectionRules,
                     trailing = {
                         Text(
-                            text = "新增规则",
+                            text = strings.profiles.addRule,
                             color = palette.accent,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -376,7 +380,7 @@ fun ProfilesScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "尚未添加 Overlay 或全局自定义规则",
+                                text = strings.profiles.emptyRules,
                                 color = palette.muted,
                                 fontSize = 13.sp
                             )
@@ -408,12 +412,18 @@ private fun YamlProfileRow(
     onEditYaml: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val remainingGb = (profile.totalGb - profile.usedGb).coerceAtLeast(0.0)
     val metaLine = buildString {
         if (profile.totalGb > 0.0) {
-            append(String.format(Locale.US, "剩余 %.1f GB · ", remainingGb))
+            append(
+                strings.fmt(
+                    strings.profiles.remainingGbTemplate,
+                    String.format(Locale.US, "%.1f", remainingGb)
+                )
+            )
         }
-        append("${profile.groups.size} 策略组 · ${profile.overlayRules.size} 条 Overlay")
+        append(strings.fmt(strings.profiles.profileMetaTemplate, profile.groups.size, profile.overlayRules.size))
     }
 
     Column(
@@ -452,14 +462,14 @@ private fun YamlProfileRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "刷新",
+                    text = strings.profiles.actionRefresh,
                     color = palette.accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable(onClick = onRefresh)
                 )
                 Text(
-                    text = "源码",
+                    text = strings.profiles.actionSource,
                     color = palette.muted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -483,6 +493,7 @@ private fun RuleListRow(
     onToggle: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -506,7 +517,7 @@ private fun RuleListRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${rule.type.clashName} · ${if (rule.isGlobal) "全局" else "当前配置"} → ${rule.target}",
+                text = "${rule.type.clashName} · ${if (rule.isGlobal) strings.profiles.scopeGlobal else strings.profiles.scopeCurrentProfile} → ${rule.target}",
                 color = palette.muted,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -519,6 +530,25 @@ private fun RuleListRow(
             onCheckedChange = { onToggle() },
             small = true
         )
+    }
+}
+
+private fun localizedEvalReason(
+    result: RuleEvalResult,
+    routingMode: RoutingMode,
+    strings: SereinStrings
+): String {
+    val matchedRule = result.matchedRule
+    return when {
+        matchedRule != null -> strings.fmt(
+            strings.profiles.evalMatchedReason,
+            matchedRule.type.clashName,
+            matchedRule.pattern,
+            result.target
+        )
+        routingMode == RoutingMode.GLOBAL -> strings.fmt(strings.profiles.evalGlobalModeReason, result.target)
+        routingMode == RoutingMode.DIRECT -> strings.profiles.evalDirectModeReason
+        else -> strings.fmt(strings.profiles.evalFallbackReason, result.target)
     }
 }
 

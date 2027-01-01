@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import kotlin.math.PI
 import kotlin.math.cos
@@ -553,13 +554,16 @@ fun SectionHeaderRow(
 @Composable
 fun PushSubpageTopBar(
     title: String,
-    cancelLabel: String = "取消",
-    doneLabel: String? = "保存",
+    cancelLabel: String? = null,
+    doneLabel: String? = null,
     doneEnabled: Boolean = true,
     onCancel: () -> Unit,
     onDone: (() -> Unit)? = null
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    val resolvedCancel = cancelLabel ?: strings.common.cancel
+    val resolvedDone = doneLabel ?: if (onDone != null) strings.common.save else null
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -573,7 +577,7 @@ fun PushSubpageTopBar(
                 .padding(horizontal = 18.dp)
         ) {
             Text(
-                text = cancelLabel,
+                text = resolvedCancel,
                 color = palette.muted,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Normal,
@@ -599,9 +603,9 @@ fun PushSubpageTopBar(
                     .padding(horizontal = 72.dp)
             )
 
-            if (doneLabel != null && onDone != null) {
+            if (resolvedDone != null && onDone != null) {
                 Text(
-                    text = doneLabel,
+                    text = resolvedDone,
                     color = if (doneEnabled) palette.accent else palette.muted.copy(alpha = 0.45f),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -630,6 +634,7 @@ fun VpnConsentDisclosureDialog(
     onAccept: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -652,14 +657,14 @@ fun VpnConsentDisclosureDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "允许建立加密隧道",
+                        text = strings.sheets.consentTitle,
                         color = palette.ink,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Serein 使用 Android 系统 VpnService 创建本地加密通道，将网络流量加密转发至您自行配置的服务器。项目完全开源、坚持零日志原则，不内置公共代理节点，亦不篡改任何广告或第三方流量。",
+                        text = strings.sheets.consentBody,
                         color = palette.muted,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -682,7 +687,7 @@ fun VpnConsentDisclosureDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "暂不允许",
+                            text = strings.sheets.consentDeny,
                             color = palette.muted,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Normal
@@ -702,7 +707,7 @@ fun VpnConsentDisclosureDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "同意并继续",
+                            text = strings.sheets.consentAccept,
                             color = palette.accent,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold

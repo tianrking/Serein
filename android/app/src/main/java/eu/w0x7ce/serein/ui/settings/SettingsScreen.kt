@@ -20,17 +20,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
+import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
 import eu.w0x7ce.serein.model.SereinSettings
 import eu.w0x7ce.serein.model.SereinThemeId
 import eu.w0x7ce.serein.ui.components.AppleCheckmark
@@ -42,19 +47,33 @@ import eu.w0x7ce.serein.ui.components.PushSubpageTopBar
 import eu.w0x7ce.serein.ui.components.SectionHeaderRow
 import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
 import eu.w0x7ce.serein.ui.theme.SereinPalettes
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
     settings: SereinSettings,
     onBack: () -> Unit,
     onSelectTheme: (SereinThemeId) -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onUpdateSettings: ((SereinSettings) -> SereinSettings) -> Unit,
     onExportBackup: () -> Unit,
     onResetStarterData: () -> Unit,
     onClearToEmptyState: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val systemLocale = remember(configuration) {
+        configuration.locales.get(0) ?: Locale.getDefault()
+    }
+    val registryVersion by SereinStringPackRegistry.registryVersion.collectAsState()
+    val registeredLanguages = remember(registryVersion) {
+        SereinStringPackRegistry.registeredLanguages()
+    }
+    val resolvedSystemSpec = remember(systemLocale, registryVersion) {
+        SereinStringPackRegistry.resolveSpec(SereinStringPackRegistry.SYSTEM_TAG, systemLocale)
+    }
 
     Column(
         modifier = Modifier
@@ -62,9 +81,9 @@ fun SettingsScreen(
             .background(palette.canvas)
     ) {
         PushSubpageTopBar(
-            title = "系统设置",
-            cancelLabel = "返回",
-            doneLabel = "完成",
+            title = strings.settings.title,
+            cancelLabel = strings.common.back,
+            doneLabel = strings.common.done,
             onCancel = onBack,
             onDone = onBack
         )
@@ -76,13 +95,86 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            // Section 0: Registry-Driven Language Selector
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeaderRow(title = strings.settings.sectionLanguage)
+                    InsetGroupedCard {
+                        val isSystemSelected = settings.languageTag.equals(
+                            SereinStringPackRegistry.SYSTEM_TAG,
+                            ignoreCase = true
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectLanguage(SereinStringPackRegistry.SYSTEM_TAG) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settings.languageFollowSystem,
+                                    color = palette.ink,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (isSystemSelected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = strings.fmt(
+                                        strings.settings.languageFollowSystemSubtitleTemplate,
+                                        resolvedSystemSpec.nativeName
+                                    ),
+                                    color = palette.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (isSystemSelected) {
+                                AppleCheckmark(color = palette.accent, size = 16.dp)
+                            }
+                        }
+
+                        registeredLanguages.forEach { spec ->
+                            InsetHairline(startIndent = 16.dp)
+                            val selected = !isSystemSelected &&
+                                settings.languageTag.equals(spec.tag, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectLanguage(spec.tag) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = spec.nativeName,
+                                        color = palette.ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = spec.englishName,
+                                        color = palette.muted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (selected) {
+                                    AppleCheckmark(color = palette.accent, size = 16.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Section 1: Curated 6 Romantic Themes
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "外观与氛围主题")
+                    SectionHeaderRow(title = strings.settings.sectionAppearance)
                     InsetGroupedCard {
                         SereinPalettes.all.forEachIndexed { index, item ->
                             val selected = settings.themeId == item.themeId
+                            val themeLabel = strings.themes.forId(item.themeId)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -109,13 +201,13 @@ fun SettingsScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = item.zhName,
+                                        text = themeLabel.name,
                                         color = palette.ink,
                                         fontSize = 15.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                     )
                                     Text(
-                                        text = item.subtitle,
+                                        text = themeLabel.subtitle,
                                         color = palette.muted,
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -137,53 +229,53 @@ fun SettingsScreen(
             // Section 2: Network, DNS & Watchdog (7 essential switches)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "网络、DNS 与守护")
+                    SectionHeaderRow(title = strings.settings.sectionNetwork)
                     InsetGroupedCard {
                         SettingsSwitchRow(
-                            title = "FakeIP 与 DNS 防泄露",
-                            subtitle = "加密远程解析，避免本地 DNS 污染与泄露",
+                            title = strings.settings.fakeIpTitle,
+                            subtitle = strings.settings.fakeIpSubtitle,
                             checked = settings.fakeIpDns,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(fakeIpDns = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "允许局域网共享代理",
-                            subtitle = "同一 Wi-Fi 下其他设备可共享本地代理端口",
+                            title = strings.settings.lanShareTitle,
+                            subtitle = strings.settings.lanShareSubtitle,
                             checked = settings.lanShare,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(lanShare = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "启用 IPv6 路由",
-                            subtitle = "在双栈网络下转发 IPv6 隧道流量",
+                            title = strings.settings.ipv6Title,
+                            subtitle = strings.settings.ipv6Subtitle,
                             checked = settings.ipv6Enabled,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(ipv6Enabled = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "UDP 干扰自动降级",
-                            subtitle = "检测到高丢包时平滑回退至备用 TCP 线路",
+                            title = strings.settings.udpFallbackTitle,
+                            subtitle = strings.settings.udpFallbackSubtitle,
                             checked = settings.udpAutoFallback,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(udpAutoFallback = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "通过代理更新订阅",
-                            subtitle = "排除自身包名防回环后仍可安全拉取订阅",
+                            title = strings.settings.proxySubTitle,
+                            subtitle = strings.settings.proxySubSubtitle,
                             checked = settings.proxySubUpdate,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(proxySubUpdate = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "引擎 Watchdog 守护",
-                            subtitle = "进程异常退出时 200ms 内自动无感拉起",
+                            title = strings.settings.watchdogTitle,
+                            subtitle = strings.settings.watchdogSubtitle,
                             checked = settings.watchdogEnabled,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(watchdogEnabled = v) } }
                         )
                         InsetHairline(startIndent = 16.dp)
                         SettingsSwitchRow(
-                            title = "开机自动连接",
-                            subtitle = "设备重启完成后恢复上次激活的加密隧道",
+                            title = strings.settings.autoStartTitle,
+                            subtitle = strings.settings.autoStartSubtitle,
                             checked = settings.autoStartOnBoot,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(autoStartOnBoot = v) } }
                         )
@@ -194,7 +286,7 @@ fun SettingsScreen(
             // Section 3: Backup & Android System Integration
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "数据备份与系统集成")
+                    SectionHeaderRow(title = strings.settings.sectionBackupSystem)
                     InsetGroupedCard {
                         Row(
                             modifier = Modifier
@@ -206,13 +298,13 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "导出全部配置与 Overlay 备份",
+                                    text = strings.settings.exportBackupTitle,
                                     color = palette.accent,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "生成 .serein 快照并复制至剪贴板",
+                                    text = strings.settings.exportBackupSubtitle,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -237,13 +329,13 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "系统级断网保护 (Always-on VPN)",
+                                    text = strings.settings.alwaysOnTitle,
                                     color = palette.ink,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "前往 Android 系统 VPN 设置开启常开保护",
+                                    text = strings.settings.alwaysOnSubtitle,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -253,7 +345,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "前往系统",
+                                    text = strings.settings.openSystem,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -267,7 +359,7 @@ fun SettingsScreen(
             // Section 4: Open-Source & Google Play Compliance + Reset Tools
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "维护与合规信息")
+                    SectionHeaderRow(title = strings.settings.sectionMaintenance)
                     InsetGroupedCard {
                         Row(
                             modifier = Modifier
@@ -278,7 +370,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "恢复示例配置数据",
+                                text = strings.settings.resetStarter,
                                 color = palette.ink,
                                 fontSize = 14.sp
                             )
@@ -294,7 +386,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "清空全部配置（预览空状态）",
+                                text = strings.settings.clearEmpty,
                                 color = palette.error,
                                 fontSize = 14.sp
                             )
@@ -307,13 +399,13 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Serein · GPL-3.0 开源项目",
+                                text = strings.settings.complianceTitle,
                                 color = palette.ink,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "eu.w0x7ce.serein · 零日志 · 零动态代码下载 · 16 KB 页对齐就绪",
+                                text = strings.settings.complianceSubtitle,
                                 color = palette.muted,
                                 fontSize = 11.sp
                             )

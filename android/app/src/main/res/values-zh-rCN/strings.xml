@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Serein</string>
+    <string name="vpn_service_label">Serein 隧道服务</string>
+    <string name="vpn_notification_channel_name">Serein 加密隧道</string>
+    <string name="vpn_notification_channel_desc">显示当前 Serein 加密隧道状态与快捷断开控制。</string>
+    <string name="vpn_notification_disconnect">断开连接</string>
+    <string name="tile_subtitle_disconnected">未连接</string>
+    <string name="tile_subtitle_connecting">正在连接…</string>
+</resources>

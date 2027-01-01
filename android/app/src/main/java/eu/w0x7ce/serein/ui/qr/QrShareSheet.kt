@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.w0x7ce.serein.data.UriNodeParser
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.ui.components.CircularFlagIcon
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
@@ -39,6 +40,7 @@ fun NodeQrShareSheetContent(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val shareUri = remember(node) { UriNodeParser.toShareUri(node) }
     val qrBitmap = remember(shareUri) {
         QrCodeUtils.generateQrBitmap(
@@ -57,13 +59,13 @@ fun NodeQrShareSheetContent(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "节点二维码分享",
+            text = strings.qr.shareTitle,
             color = palette.ink,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "完成",
+            text = strings.common.done,
             color = palette.accent,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -105,7 +107,7 @@ fun NodeQrShareSheetContent(
                 ) {
                     Image(
                         bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = "节点分享二维码",
+                        contentDescription = strings.qr.shareContentDesc,
                         modifier = Modifier.size(196.dp)
                     )
                 }
@@ -135,7 +137,7 @@ fun NodeQrShareSheetContent(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "复制分享链接",
+                text = strings.qr.copyShareUri,
                 color = palette.onAccent,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold

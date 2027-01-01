@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.w0x7ce.serein.data.RuleEvalInput
 import eu.w0x7ce.serein.data.RuleEvaluator
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.ProtocolSchemaCatalog
 import eu.w0x7ce.serein.model.RoutingRule
 import eu.w0x7ce.serein.model.RuleType
@@ -64,6 +65,7 @@ fun RuleEditorScreen(
     onDelete: (String, Boolean) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val isNew = existingRule == null
     val stableId = remember(existingRule?.id) {
         existingRule?.id ?: "rule-${UUID.randomUUID().toString().take(8)}"
@@ -131,9 +133,9 @@ fun RuleEditorScreen(
             .imePadding()
     ) {
         PushSubpageTopBar(
-            title = if (isNew) "新建规则" else "编辑规则",
-            cancelLabel = "取消",
-            doneLabel = "保存",
+            title = if (isNew) strings.ruleEditor.titleNew else strings.ruleEditor.titleEdit,
+            cancelLabel = strings.common.cancel,
+            doneLabel = strings.common.save,
             doneEnabled = canSave,
             onCancel = onCancel,
             onDone = {
@@ -160,7 +162,7 @@ fun RuleEditorScreen(
             // Rule Type (All 10 RuleTypes)
             item(key = "rule-type") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "规则类型（支持全部 10 种原生类型）")
+                    SectionHeaderRow(title = strings.ruleEditor.sectionType)
                     InsetGroupedCard {
                         Column(
                             modifier = Modifier
@@ -176,7 +178,7 @@ fun RuleEditorScreen(
                             ) {
                                 RuleType.entries.forEach { type ->
                                     SelectChip(
-                                        label = "${type.label} (${type.clashName})",
+                                        label = "${strings.models.ruleTypeLabel(type)} (${type.clashName})",
                                         selected = type == ruleType,
                                         onClick = { ruleType = type }
                                     )
@@ -191,11 +193,11 @@ fun RuleEditorScreen(
             item(key = "rule-pattern") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeaderRow(
-                        title = "匹配表达式",
+                        title = strings.ruleEditor.sectionPattern,
                         trailing = {
                             if (ruleType == RuleType.DOMAIN_REGEX && regexValidation != null) {
                                 Text(
-                                    text = if (regexValidation.isValid) "正则有效" else "语法错误",
+                                    text = if (regexValidation.isValid) strings.ruleEditor.regexValid else strings.ruleEditor.regexInvalid,
                                     color = if (regexValidation.isValid) palette.success else palette.error,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -244,7 +246,11 @@ fun RuleEditorScreen(
 
                             if (ruleType == RuleType.DOMAIN_REGEX && regexValidation != null && !regexValidation.isValid) {
                                 Text(
-                                    text = regexValidation.error ?: "无效正则表达式",
+                                    text = if (pattern.isBlank()) {
+                                        strings.ruleEditor.regexEmptyError
+                                    } else {
+                                        regexValidation.error ?: strings.ruleEditor.regexInvalidFallback
+                                    },
                                     color = palette.error,
                                     fontSize = 12.sp
                                 )
@@ -252,7 +258,7 @@ fun RuleEditorScreen(
 
                             if (ruleType == RuleType.DOMAIN_REGEX) {
                                 Text(
-                                    text = "常用正则模板",
+                                    text = strings.ruleEditor.regexPresets,
                                     color = palette.muted,
                                     fontSize = 12.sp
                                 )
@@ -274,7 +280,7 @@ fun RuleEditorScreen(
                                             color = palette.secondary
                                         ) {
                                             Text(
-                                                text = preset.label,
+                                                text = strings.models.presetLabel(preset.id, preset.label),
                                                 color = palette.ink,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
@@ -296,7 +302,7 @@ fun RuleEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "多域名实时匹配沙盒",
+                                    text = strings.ruleEditor.sandboxTitle,
                                     color = palette.ink,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -330,7 +336,7 @@ fun RuleEditorScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = if (res.matched) "命中" else "未命中",
+                                            text = if (res.matched) strings.ruleEditor.sandboxHit else strings.ruleEditor.sandboxMiss,
                                             color = if (res.matched) palette.success else palette.muted,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -367,7 +373,7 @@ fun RuleEditorScreen(
                                             decorationBox = { inner ->
                                                 if (newSandboxDomain.isEmpty()) {
                                                     Text(
-                                                        text = "添加测试域名，例如 api.openai.com",
+                                                        text = strings.ruleEditor.sandboxPlaceholder,
                                                         color = palette.muted.copy(alpha = 0.7f),
                                                         fontSize = 12.sp
                                                     )
@@ -388,7 +394,7 @@ fun RuleEditorScreen(
                                         color = palette.accent
                                     ) {
                                         Text(
-                                            text = "添加",
+                                            text = strings.common.add,
                                             color = palette.onAccent,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -405,7 +411,7 @@ fun RuleEditorScreen(
             // Target, Scope, Priority & Note
             item(key = "rule-target-scope") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeaderRow(title = "目标策略与生效范围")
+                    SectionHeaderRow(title = strings.ruleEditor.sectionTargetScope)
                     InsetGroupedCard {
                         Column(
                             modifier = Modifier
@@ -414,7 +420,7 @@ fun RuleEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "命中后转发目标",
+                                text = strings.ruleEditor.targetLabel,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
@@ -443,12 +449,12 @@ fun RuleEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "规则作用域",
+                                text = strings.ruleEditor.scopeLabel,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
                             AppleSegmentedControl(
-                                options = listOf("仅当前配置", "全局共享"),
+                                options = listOf(strings.ruleEditor.scopeCurrent, strings.ruleEditor.scopeGlobal),
                                 selectedIndex = if (isGlobal) 1 else 0,
                                 onSelect = { isGlobal = it == 1 }
                             )
@@ -463,12 +469,12 @@ fun RuleEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "匹配优先级",
+                                text = strings.ruleEditor.priorityLabel,
                                 color = palette.muted,
                                 fontSize = 12.sp
                             )
                             AppleSegmentedControl(
-                                options = listOf("置顶优先", "尾部匹配"),
+                                options = listOf(strings.ruleEditor.priorityTop, strings.ruleEditor.priorityBottom),
                                 selectedIndex = if (priorityTop) 0 else 1,
                                 onSelect = { priorityTop = it == 0 }
                             )
@@ -495,7 +501,7 @@ fun RuleEditorScreen(
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = "跳过域名 DNS 解析，避免额外延迟与泄露",
+                                        text = strings.ruleEditor.noResolveSubtitle,
                                         color = palette.muted,
                                         fontSize = 12.sp
                                     )
@@ -511,9 +517,9 @@ fun RuleEditorScreen(
                         InsetHairline(startIndent = 16.dp)
 
                         LabeledFieldRow(
-                            label = "备注",
+                            label = strings.ruleEditor.noteLabel,
                             value = note,
-                            placeholder = "可选，例如 AI 接口强制走美国节点",
+                            placeholder = strings.ruleEditor.notePlaceholder,
                             onValueChange = { note = it }
                         )
                     }
@@ -530,7 +536,7 @@ fun RuleEditorScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             Text(
-                                text = "删除此规则",
+                                text = strings.ruleEditor.deleteRule,
                                 color = palette.error,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium

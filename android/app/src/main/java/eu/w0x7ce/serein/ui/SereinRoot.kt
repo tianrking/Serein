@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.ProfileType
 import eu.w0x7ce.serein.ui.components.AppleCheckmark
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
@@ -95,8 +96,12 @@ fun SereinRoot(
         }
     }
 
-    SereinTheme(themeId = snapshot.settings.themeId) {
+    SereinTheme(
+        themeId = snapshot.settings.themeId,
+        languageTag = snapshot.settings.languageTag
+    ) {
         val palette = LocalSereinPalette.current
+        val strings = LocalSereinStrings.current
 
         Box(
             modifier = Modifier
@@ -244,6 +249,7 @@ fun SereinRoot(
                         settings = snapshot.settings,
                         onBack = viewModel::popSubPage,
                         onSelectTheme = viewModel::setTheme,
+                        onSelectLanguage = viewModel::setLanguage,
                         onUpdateSettings = viewModel::updateSettings,
                         onExportBackup = viewModel::exportBackupToClipboard,
                         onResetStarterData = viewModel::resetToStarterData,
@@ -329,7 +335,7 @@ fun SereinRoot(
                                 SereinSheet.ImportYaml -> ImportYamlSheetContent(
                                     onImport = viewModel::importYamlProfile,
                                     onFetchUrl = { name, url ->
-                                        viewModel.showToast("正在拉取订阅…")
+                                        viewModel.showToast(strings.toasts.fetchingSubscription)
                                         viewModel.importSubscriptionFromUrl(name, url)
                                     },
                                     onDismiss = viewModel::dismissSheet
@@ -399,6 +405,7 @@ private fun SereinBottomTabBar(
     onSelectTab: (SereinTab) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -416,6 +423,11 @@ private fun SereinBottomTabBar(
             SereinTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val color = if (selected) palette.accent else palette.muted
+                val tabLabel = when (tab) {
+                    SereinTab.HOME -> strings.tabs.home
+                    SereinTab.PROFILES -> strings.tabs.profiles
+                    SereinTab.ENGINE -> strings.tabs.engine
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -429,7 +441,7 @@ private fun SereinBottomTabBar(
                 ) {
                     TabVectorIcon(tab = tab, color = color)
                     Text(
-                        text = tab.label,
+                        text = tabLabel,
                         color = color,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
@@ -499,6 +511,7 @@ private fun TabVectorIcon(tab: SereinTab, color: Color) {
 @Composable
 private fun SheetHeader(title: String, onDismiss: () -> Unit) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -516,7 +529,7 @@ private fun SheetHeader(title: String, onDismiss: () -> Unit) {
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = "完成",
+            text = strings.common.done,
             color = palette.accent,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -536,10 +549,11 @@ private fun ProfileSwitcherSheetContent(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
-    SheetHeader("切换配置", onDismiss)
+    val strings = LocalSereinStrings.current
+    SheetHeader(strings.sheets.switchProfileTitle, onDismiss)
     InsetGroupedCard {
         val yamlProfiles = snapshot.profiles.filter { it.type == ProfileType.YAML }
-        yamlProfiles.forEachIndexed { idx, profile ->
+        yamlProfiles.forEach { profile ->
             val selected = profile.id == activeProfileId
             Row(
                 modifier = Modifier
@@ -552,7 +566,7 @@ private fun ProfileSwitcherSheetContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(profile.name, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "${profile.groups.size} 策略组 · ${profile.overlayRules.size} 自定义规则",
+                        strings.fmt(strings.sheets.profileRowMetaTemplate, profile.groups.size, profile.overlayRules.size),
                         color = palette.muted,
                         fontSize = 12.sp
                     )
@@ -573,9 +587,9 @@ private fun ProfileSwitcherSheetContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("纯自建模式", color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(strings.sheets.pureVaultTitle, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
-                    "无 YAML 策略组 · ${snapshot.vaultNodes.size} 个自建节点",
+                    strings.fmt(strings.sheets.pureVaultMetaTemplate, snapshot.vaultNodes.size),
                     color = palette.muted,
                     fontSize = 12.sp
                 )
@@ -595,13 +609,14 @@ private fun AddActionSheetContent(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
-    SheetHeader("添加", onDismiss)
+    val strings = LocalSereinStrings.current
+    SheetHeader(strings.sheets.addTitle, onDismiss)
     val items = listOf(
-        Triple("扫一扫二维码导入", "相机扫码或从相册识别节点 URI 与订阅链接", onScanQr),
-        Triple("从剪贴板识别导入", "自动解析 AnyTLS / Mieru / VLESS / Clash YAML", onImportClipboard),
-        Triple("新建协议节点", "AnyTLS · Mieru · VLESS-REALITY · Hysteria2 · Naive", onNewNode),
-        Triple("导入独立 Clash YAML", "支持远端订阅 URL 拉取或直接粘贴 YAML", onImportYaml),
-        Triple("新建分流规则（支持正则）", "DOMAIN-REGEX · IP-CIDR · GeoSite · 应用包名", onNewRule)
+        Triple(strings.sheets.addScanQrTitle, strings.sheets.addScanQrSubtitle, onScanQr),
+        Triple(strings.sheets.addClipboardTitle, strings.sheets.addClipboardSubtitle, onImportClipboard),
+        Triple(strings.sheets.addNewNodeTitle, strings.sheets.addNewNodeSubtitle, onNewNode),
+        Triple(strings.sheets.addImportYamlTitle, strings.sheets.addImportYamlSubtitle, onImportYaml),
+        Triple(strings.sheets.addNewRuleTitle, strings.sheets.addNewRuleSubtitle, onNewRule)
     )
     InsetGroupedCard {
         items.forEachIndexed { idx, (title, subtitle, action) ->
@@ -626,7 +641,8 @@ private fun ImportYamlSheetContent(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
-    var name by remember { mutableStateOf("新订阅配置.yaml") }
+    val strings = LocalSereinStrings.current
+    var name by remember { mutableStateOf(strings.sheets.importDefaultName) }
     var url by remember { mutableStateOf("") }
     var content by remember {
         mutableStateOf(
@@ -639,17 +655,17 @@ private fun ImportYamlSheetContent(
                 port: 443
                 password: change-me
             proxy-groups:
-              - name: "默认出口"
+              - name: "Proxy"
                 type: select
                 proxies: ["Tokyo Edge"]
             rules:
               - GEOIP,CN,DIRECT
-              - MATCH,默认出口
+              - MATCH,Proxy
             """.trimIndent()
         )
     }
 
-    SheetHeader("导入独立 Clash YAML", onDismiss)
+    SheetHeader(strings.sheets.importYamlTitle, onDismiss)
     InsetGroupedCard {
         Row(
             modifier = Modifier
@@ -658,7 +674,7 @@ private fun ImportYamlSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("名称", color = palette.ink, fontSize = 14.sp)
+            Text(strings.sheets.importNameLabel, color = palette.ink, fontSize = 14.sp)
             BasicTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -676,10 +692,10 @@ private fun ImportYamlSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("订阅地址", color = palette.ink, fontSize = 14.sp)
+            Text(strings.sheets.importUrlLabel, color = palette.ink, fontSize = 14.sp)
             Box(modifier = Modifier.weight(1f)) {
                 if (url.isEmpty()) {
-                    Text("可选 https://...", color = palette.muted, fontSize = 13.sp)
+                    Text(strings.sheets.importUrlPlaceholder, color = palette.muted, fontSize = 13.sp)
                 }
                 BasicTextField(
                     value = url,
@@ -718,7 +734,7 @@ private fun ImportYamlSheetContent(
                 modifier = Modifier
                     .weight(1f)
                     .clickable {
-                        onFetchUrl(name.trim().ifEmpty { "订阅配置.yaml" }, url.trim())
+                        onFetchUrl(name.trim().ifEmpty { strings.sheets.importFallbackName }, url.trim())
                     },
                 shape = RoundedCornerShape(14.dp),
                 color = palette.accent
@@ -730,7 +746,7 @@ private fun ImportYamlSheetContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "从 URL 拉取",
+                        text = strings.sheets.importFetchUrl,
                         color = palette.onAccent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
@@ -741,7 +757,7 @@ private fun ImportYamlSheetContent(
         Surface(
             modifier = Modifier
                 .weight(1f)
-                .clickable { onImport(name.trim().ifEmpty { "新订阅.yaml" }, url.trim(), content) },
+                .clickable { onImport(name.trim().ifEmpty { strings.sheets.importFallbackName }, url.trim(), content) },
             shape = RoundedCornerShape(14.dp),
             color = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) {
                 palette.secondary
@@ -756,7 +772,7 @@ private fun ImportYamlSheetContent(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "导入 YAML",
+                    text = strings.sheets.importConfirm,
                     color = if (url.trim().startsWith("http://", true) || url.trim().startsWith("https://", true)) {
                         palette.ink
                     } else {
@@ -778,6 +794,7 @@ private fun ConnectionRuleSheetContent(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val targets = remember(activeProfile) {
         buildList {
             activeProfile?.groups?.forEach { add(it.label) }
@@ -789,9 +806,9 @@ private fun ConnectionRuleSheetContent(
     InsetGroupedCard {
         targets.forEachIndexed { idx, target ->
             val label = when (target) {
-                "DIRECT" -> "设为直连 (DIRECT)"
-                "REJECT" -> "设为拦截 (REJECT)"
-                else -> "设为「$target」"
+                "DIRECT" -> strings.sheets.ruleSetDirect
+                "REJECT" -> strings.sheets.ruleSetReject
+                else -> strings.fmt(strings.sheets.ruleSetTargetTemplate, target)
             }
             Text(
                 text = label,

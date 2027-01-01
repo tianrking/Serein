@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.NodeConfig
 import eu.w0x7ce.serein.model.PolicyGroup
 import eu.w0x7ce.serein.model.ProfileType
@@ -81,6 +82,7 @@ fun HomeScreen(
     onEditNode: (String) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val isEmptyState = snapshot.profiles.isEmpty() && snapshot.vaultNodes.isEmpty()
 
     LazyColumn(
@@ -117,8 +119,8 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = when {
-                                isEmptyState -> "尚未配置"
-                                activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> "纯自建模式"
+                                isEmptyState -> strings.home.notConfigured
+                                activeProfile == null || activeProfile.type == ProfileType.PURE_VAULT -> strings.home.pureVaultMode
                                 else -> activeProfile.name
                             },
                             color = palette.muted,
@@ -134,7 +136,7 @@ fun HomeScreen(
                         )
                     }
                     Text(
-                        text = "连接",
+                        text = strings.home.title,
                         color = palette.ink,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -236,6 +238,7 @@ private fun PrimaryControlCard(
     onSelectRoutingMode: (RoutingMode) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val dotColor by animateColorAsState(
         targetValue = when (tunnelState.status) {
             TunnelStatus.CONNECTED -> palette.success
@@ -272,7 +275,7 @@ private fun PrimaryControlCard(
                             .background(dotColor)
                     )
                     Text(
-                        text = tunnelState.status.label,
+                        text = strings.tunnel.labelFor(tunnelState.status),
                         color = if (tunnelState.isConnected) palette.ink else palette.muted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -295,7 +298,7 @@ private fun PrimaryControlCard(
                         CircularFlagIcon(countryCode = selectedNode.countryCode, size = 20.dp)
                     }
                     Text(
-                        text = selectedNode?.let { stripFlagEmojis(it.name) } ?: "未选择节点",
+                        text = selectedNode?.let { stripFlagEmojis(it.name) } ?: strings.home.noNodeSelected,
                         color = palette.ink,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -304,11 +307,11 @@ private fun PrimaryControlCard(
                     )
                 }
 
-                val metaText = remember(selectedNode, tunnelState.isConnected, tunnelState.rxBytesPerSec) {
+                val metaText = remember(selectedNode, tunnelState.isConnected, tunnelState.rxBytesPerSec, strings) {
                     if (selectedNode == null) {
-                        "请导入 YAML 或新建协议节点"
+                        strings.home.selectNodePrompt
                     } else {
-                        val latencyStr = formatLatency(selectedNode.latencyMs)
+                        val latencyStr = formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)
                         val base = "${selectedNode.protocol.displayName} · $latencyStr"
                         if (tunnelState.isConnected) {
                             val rate = if (tunnelState.rxBytesPerSec > 0L) {
@@ -347,7 +350,9 @@ private fun PrimaryControlCard(
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 2.dp)
         ) {
             val modes = remember { listOf(RoutingMode.RULE, RoutingMode.GLOBAL, RoutingMode.DIRECT) }
-            val labels = remember { listOf("规则", "全局", "直连") }
+            val labels = remember(strings) {
+                listOf(strings.home.modeRule, strings.home.modeGlobal, strings.home.modeDirect)
+            }
             val selectedIndex = modes.indexOf(routingMode).coerceAtLeast(0)
             AppleSegmentedControl(
                 options = labels,
@@ -364,6 +369,7 @@ private fun EmptyOnboardingWorkspace(
     onCreateNode: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     InsetGroupedCard {
         Column(
             modifier = Modifier
@@ -372,13 +378,13 @@ private fun EmptyOnboardingWorkspace(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "开始您的静谧连接",
+                text = strings.home.emptyTitle,
                 color = palette.ink,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Serein 零内置节点、零遥测。导入一份 Clash / Mihomo YAML 订阅，或手动添加 AnyTLS、Mieru、VLESS Reality 等自建节点即可启程。",
+                text = strings.home.emptyBody,
                 color = palette.muted,
                 fontSize = 13.sp,
                 lineHeight = 19.sp
@@ -399,10 +405,12 @@ private fun EmptyOnboardingWorkspace(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "导入 YAML 配置",
+                            text = strings.home.importYamlCta,
                             color = palette.onAccent,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -417,10 +425,12 @@ private fun EmptyOnboardingWorkspace(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "手动新建协议节点",
+                            text = strings.home.createNodeCta,
                             color = palette.ink,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -442,6 +452,7 @@ private fun PureVaultWorkspace(
     onCreateNode: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val availableProtocols = remember(vaultNodes) {
         vaultNodes.map { it.protocol }.distinct()
     }
@@ -466,7 +477,7 @@ private fun PureVaultWorkspace(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 UnderlineTabItem(
-                    label = "全部 (${vaultNodes.size})",
+                    label = strings.fmt(strings.home.allCountTemplate, vaultNodes.size),
                     selected = protocolFilter == null,
                     onClick = { onSelectFilter(null) }
                 )
@@ -481,7 +492,7 @@ private fun PureVaultWorkspace(
 
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = if (isProbing) "测速中…" else "测速",
+                text = if (isProbing) strings.home.probing else strings.home.probe,
                 color = if (isProbing) palette.muted else palette.accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -506,18 +517,18 @@ private fun PureVaultWorkspace(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "暂无自建节点",
+                        text = strings.home.noVaultNodesTitle,
                         color = palette.ink,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "点击右上角 + 或下方按钮新建专属协议节点",
+                        text = strings.home.noVaultNodesBody,
                         color = palette.muted,
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "新建节点",
+                        text = strings.home.newNodeAction,
                         color = palette.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -558,6 +569,7 @@ private fun YamlPolicyWorkspace(
     onEditNode: (String) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val currentGroup: PolicyGroup? = remember(profile.groups, activeGroupKey) {
         profile.groups.firstOrNull { it.key == activeGroupKey } ?: profile.groups.firstOrNull()
     }
@@ -600,7 +612,7 @@ private fun YamlPolicyWorkspace(
             ) {
                 if (profile.groups.isEmpty()) {
                     UnderlineTabItem(
-                        label = "全部节点",
+                        label = strings.home.allNodes,
                         selected = true,
                         onClick = {}
                     )
@@ -617,7 +629,7 @@ private fun YamlPolicyWorkspace(
 
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = if (isProbing) "测速中…" else "测速",
+                text = if (isProbing) strings.home.probing else strings.home.probe,
                 color = if (isProbing) palette.muted else palette.accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -641,7 +653,7 @@ private fun YamlPolicyWorkspace(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "当前策略组暂无可用节点",
+                        text = strings.home.noGroupNodes,
                         color = palette.muted,
                         fontSize = 13.sp
                     )
@@ -714,12 +726,13 @@ private fun NodeRow(
     onEdit: () -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val cleanName = remember(node.name) { stripFlagEmojis(node.name) }
-    val subtitle = remember(node.protocol, isInjectedVault, node.relayNodeId) {
+    val subtitle = remember(node.protocol, isInjectedVault, node.relayNodeId, strings) {
         buildString {
             append(node.protocol.displayName)
-            if (isInjectedVault) append(" · 自建注入")
-            if (!node.relayNodeId.isNullOrBlank()) append(" · 链式")
+            if (isInjectedVault) append(" · ${strings.home.badgeInjected}")
+            if (!node.relayNodeId.isNullOrBlank()) append(" · ${strings.home.badgeRelay}")
         }
     }
 
@@ -775,7 +788,7 @@ private fun NodeRow(
         }
 
         Text(
-            text = formatLatency(node.latencyMs),
+            text = formatLatency(node.latencyMs, strings.home.latencyTimeout),
             color = latencyColor,
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
@@ -795,9 +808,9 @@ private fun NodeRow(
     }
 }
 
-private fun formatLatency(latencyMs: Int?): String = when {
+private fun formatLatency(latencyMs: Int?, timeoutLabel: String): String = when {
     latencyMs == null -> "—"
-    latencyMs < 0 -> "超时"
+    latencyMs < 0 -> timeoutLabel
     else -> "$latencyMs ms"
 }
 

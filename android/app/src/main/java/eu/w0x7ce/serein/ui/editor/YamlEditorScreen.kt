@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.w0x7ce.serein.data.ClashYamlParser
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.YamlProfile
 import eu.w0x7ce.serein.ui.components.InsetGroupedCard
 import eu.w0x7ce.serein.ui.components.InsetHairline
@@ -46,6 +47,7 @@ fun YamlEditorScreen(
     onApply: (String) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     var yamlText by remember(profile.id) { mutableStateOf(profile.yamlSource) }
     val validation = remember(yamlText) { ClashYamlParser.validateYaml(yamlText) }
     val lineCount = remember(yamlText) { yamlText.count { it == '\n' } + 1 }
@@ -68,8 +70,8 @@ fun YamlEditorScreen(
     ) {
         PushSubpageTopBar(
             title = profile.name,
-            cancelLabel = "取消",
-            doneLabel = "应用",
+            cancelLabel = strings.common.cancel,
+            doneLabel = strings.common.apply,
             doneEnabled = validation.isValid,
             onCancel = onCancel,
             onDone = { onApply(yamlText) }
@@ -95,13 +97,22 @@ fun YamlEditorScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (validation.isValid) "YAML 结构有效" else (validation.error ?: "校验失败"),
+                            text = if (validation.isValid) {
+                                strings.yamlEditor.valid
+                            } else {
+                                validation.error ?: strings.yamlEditor.invalidFallback
+                            },
                             color = if (validation.isValid) palette.success else palette.error,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "${validation.proxyCount} 节点 · ${validation.groupCount} 组 · ${validation.ruleCount} 规则",
+                            text = strings.fmt(
+                                strings.yamlEditor.summaryTemplate,
+                                validation.proxyCount,
+                                validation.groupCount,
+                                validation.ruleCount
+                            ),
                             color = palette.muted,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace

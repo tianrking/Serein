@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.w0x7ce.serein.core.ProcessEngineManager
+import eu.w0x7ce.serein.i18n.LocalSereinStrings
 import eu.w0x7ce.serein.model.EngineDescriptor
 import eu.w0x7ce.serein.model.LiveConnection
 import eu.w0x7ce.serein.model.SereinSnapshot
@@ -59,6 +60,7 @@ fun EngineMonitorScreen(
     onSelectConnection: (LiveConnection) -> Unit
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val activeEngineIds = remember(tunnelState.status, tunnelState.activeEngineId) {
         if (tunnelState.isActive) {
             setOf("core-singbox", tunnelState.activeEngineId).filter { it.isNotBlank() }.toSet()
@@ -95,13 +97,13 @@ fun EngineMonitorScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "L4 路由底座 · L5 按需插拔",
+                        text = strings.engine.subtitle,
                         color = palette.muted,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "引擎",
+                        text = strings.engine.title,
                         color = palette.ink,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -110,7 +112,7 @@ fun EngineMonitorScreen(
                 }
 
                 Text(
-                    text = "系统设置",
+                    text = strings.engine.settings,
                     color = palette.accent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -139,17 +141,17 @@ fun EngineMonitorScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MetricCell(
-                            label = "实时下行",
+                            label = strings.engine.metricDown,
                             value = formatThroughput(tunnelState.rxBytesPerSec),
                             modifier = Modifier.weight(1f)
                         )
                         MetricCell(
-                            label = "实时上行",
+                            label = strings.engine.metricUp,
                             value = formatThroughput(tunnelState.txBytesPerSec),
                             modifier = Modifier.weight(1f)
                         )
                         MetricCell(
-                            label = "核心内存",
+                            label = strings.engine.metricMemory,
                             value = String.format(Locale.US, "%.1f MB", coreMemMb),
                             modifier = Modifier.weight(1f)
                         )
@@ -170,10 +172,10 @@ fun EngineMonitorScreen(
         item(key = "engine-pool") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeaderRow(
-                    title = "协议引擎池",
+                    title = strings.engine.sectionPool,
                     trailing = {
                         Text(
-                            text = "按需拉起 · 待机 0 MB",
+                            text = strings.engine.poolTrailing,
                             color = palette.muted,
                             fontSize = 12.sp
                         )
@@ -202,10 +204,10 @@ fun EngineMonitorScreen(
         item(key = "engine-connections") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeaderRow(
-                    title = "活跃连接",
+                    title = strings.engine.sectionConnections,
                     trailing = {
                         Text(
-                            text = "点选改写规则",
+                            text = strings.engine.connectionsTrailing,
                             color = palette.muted,
                             fontSize = 12.sp
                         )
@@ -220,7 +222,11 @@ fun EngineMonitorScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (tunnelState.isConnected) "正在监听隧道流量…" else "连接加密隧道后可实时查看并一键改写分流规则",
+                                text = if (tunnelState.isConnected) {
+                                    strings.engine.emptyConnectionsActive
+                                } else {
+                                    strings.engine.emptyConnectionsIdle
+                                },
                                 color = palette.muted,
                                 fontSize = 13.sp
                             )
@@ -345,10 +351,11 @@ private fun EnginePoolRow(
     binaryReady: Boolean
 ) {
     val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
     val runtimeMem = when {
-        !isRunning -> "待机 · 0 MB"
-        engine.memoryMb > 0 -> "运行 · ${engine.memoryMb}.0 MB"
-        else -> "运行 · 6.1 MB"
+        !isRunning -> strings.engine.statusStandbyTemplate
+        engine.memoryMb > 0 -> strings.fmt(strings.engine.statusRunningTemplate, "${engine.memoryMb}.0")
+        else -> strings.fmt(strings.engine.statusRunningTemplate, "6.1")
     }
 
     Row(
@@ -378,8 +385,10 @@ private fun EnginePoolRow(
             )
             Text(
                 text = buildString {
-                    append(engine.meta)
-                    if (!binaryReady && engine.id != "core-singbox") append(" · 按需待装")
+                    append(strings.models.engineMeta(engine))
+                    if (!binaryReady && engine.id != "core-singbox") {
+                        append(" · ${strings.engine.badgeOnDemandPending}")
+                    }
                 },
                 color = palette.muted,
                 fontSize = 12.sp,
