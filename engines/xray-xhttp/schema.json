@@ -1,0 +1,76 @@
+{
+  "protocol": "xray-xhttp",
+  "display_name": "Xray-XHTTP",
+  "summary": "Next-gen SplitHTTP / XHTTP transport powered by an out-of-process Xray engine.",
+  "category": "next-gen",
+  "default_engine": "out-of-process",
+  "supported_engines": ["out-of-process"],
+  "engine_binary": "libxray.so",
+  "supports_udp": true,
+  "default_port": 443,
+  "uri_schemes": ["vless"],
+  "fields": [
+    {
+      "key": "server",
+      "label": "Server Address",
+      "type": "string",
+      "required": true,
+      "secret": false,
+      "placeholder": "xhttp.example.com",
+      "group": "basic"
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "int",
+      "required": true,
+      "secret": false,
+      "default": 443,
+      "group": "basic"
+    },
+    {
+      "key": "uuid",
+      "label": "UUID",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+      "group": "basic"
+    },
+    {
+      "key": "path",
+      "label": "XHTTP Path",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "default": "/",
+      "group": "transport"
+    },
+    {
+      "key": "host",
+      "label": "Host Header",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "group": "transport"
+    },
+    {
+      "key": "mode",
+      "label": "XHTTP Mode",
+      "type": "select",
+      "required": false,
+      "secret": false,
+      "default": "auto",
+      "options": ["auto", "packet-up", "stream-up", "stream-one"],
+      "group": "transport"
+    },
+    {
+      "key": "sni",
+      "label": "TLS SNI",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "group": "tls"
+    }
+  ]
+}

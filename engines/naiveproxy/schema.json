@@ -1,0 +1,76 @@
+{
+  "protocol": "naive",
+  "display_name": "NaiveProxy",
+  "summary": "Chromium network stack HTTPS/QUIC proxy with authentic browser TLS and HTTP/2 fingerprints.",
+  "category": "next-gen",
+  "default_engine": "out-of-process",
+  "supported_engines": ["out-of-process"],
+  "engine_binary": "libnaive.so",
+  "play_feature_delivery": true,
+  "supports_udp": false,
+  "default_port": 443,
+  "uri_schemes": ["naive", "naive+https", "naive+quic"],
+  "fields": [
+    {
+      "key": "server",
+      "label": "Server Address",
+      "type": "string",
+      "required": true,
+      "secret": false,
+      "placeholder": "naive.example.com",
+      "group": "basic"
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "int",
+      "required": true,
+      "secret": false,
+      "default": 443,
+      "group": "basic"
+    },
+    {
+      "key": "username",
+      "label": "Username",
+      "type": "string",
+      "required": true,
+      "secret": true,
+      "group": "basic"
+    },
+    {
+      "key": "password",
+      "label": "Password",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "group": "basic"
+    },
+    {
+      "key": "proto",
+      "label": "Protocol",
+      "type": "select",
+      "required": false,
+      "secret": false,
+      "default": "https",
+      "options": ["https", "quic"],
+      "group": "transport"
+    },
+    {
+      "key": "padding",
+      "label": "Enable Padding",
+      "type": "bool",
+      "required": false,
+      "secret": false,
+      "default": true,
+      "group": "advanced"
+    },
+    {
+      "key": "extra_headers",
+      "label": "Extra HTTP Headers",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "group": "advanced"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "protocol": "anytls",
+  "display_name": "AnyTLS",
+  "summary": "Modern TLS padding and session multiplexing protocol resistant to TLS-in-TLS fingerprinting.",
+  "category": "next-gen",
+  "default_engine": "out-of-process",
+  "supported_engines": ["out-of-process", "in-process"],
+  "engine_binary": "libanytls.so",
+  "supports_udp": true,
+  "default_port": 443,
+  "uri_schemes": ["anytls"],
+  "fields": [
+    {
+      "key": "server",
+      "label": "Server Address",
+      "type": "string",
+      "required": true,
+      "secret": false,
+      "placeholder": "edge.example.com",
+      "group": "basic"
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "int",
+      "required": true,
+      "secret": false,
+      "default": 443,
+      "group": "basic"
+    },
+    {
+      "key": "password",
+      "label": "Password",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "group": "basic"
+    },
+    {
+      "key": "sni",
+      "label": "TLS SNI",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "placeholder": "edge.example.com",
+      "group": "tls"
+    },
+    {
+      "key": "alpn",
+      "label": "ALPN",
+      "type": "list",
+      "required": false,
+      "secret": false,
+      "default": ["h2", "http/1.1"],
+      "group": "tls"
+    },
+    {
+      "key": "skip-cert-verify",
+      "label": "Skip Certificate Verification",
+      "type": "bool",
+      "required": false,
+      "secret": false,
+      "default": false,
+      "group": "tls"
+    },
+    {
+      "key": "idle_session_check_interval",
+      "label": "Idle Session Check (s)",
+      "type": "int",
+      "required": false,
+      "secret": false,
+      "default": 30,
+      "group": "advanced"
+    },
+    {
+      "key": "idle_session_timeout",
+      "label": "Idle Session Timeout (s)",
+      "type": "int",
+      "required": false,
+      "secret": false,
+      "default": 30,
+      "group": "advanced"
+    },
+    {
+      "key": "min_idle_session",
+      "label": "Min Idle Sessions",
+      "type": "int",
+      "required": false,
+      "secret": false,
+      "default": 0,
+      "group": "advanced"
+    }
+  ]
+}

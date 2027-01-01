@@ -1,0 +1,82 @@
+{
+  "protocol": "mieru",
+  "display_name": "Mieru",
+  "summary": "High-obfuscation TCP/UDP encrypted transport with dynamic port ranges and multiplexing.",
+  "category": "next-gen",
+  "default_engine": "out-of-process",
+  "supported_engines": ["out-of-process"],
+  "engine_binary": "libmieru.so",
+  "supports_udp": true,
+  "default_port": 2024,
+  "uri_schemes": ["mieru"],
+  "fields": [
+    {
+      "key": "server",
+      "label": "Server Address",
+      "type": "string",
+      "required": true,
+      "secret": false,
+      "placeholder": "mieru.example.com",
+      "group": "basic"
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "int",
+      "required": true,
+      "secret": false,
+      "default": 2024,
+      "group": "basic"
+    },
+    {
+      "key": "username",
+      "label": "Username",
+      "type": "string",
+      "required": true,
+      "secret": true,
+      "group": "basic"
+    },
+    {
+      "key": "password",
+      "label": "Password",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "group": "basic"
+    },
+    {
+      "key": "transport",
+      "label": "Transport",
+      "type": "select",
+      "required": false,
+      "secret": false,
+      "default": "TCP",
+      "options": ["TCP", "UDP"],
+      "group": "transport"
+    },
+    {
+      "key": "port_range",
+      "label": "Port Range",
+      "type": "string",
+      "required": false,
+      "secret": false,
+      "placeholder": "20000-20010",
+      "group": "transport"
+    },
+    {
+      "key": "multiplexing",
+      "label": "Multiplexing Level",
+      "type": "select",
+      "required": false,
+      "secret": false,
+      "default": "MULTIPLEXING_LOW",
+      "options": [
+        "MULTIPLEXING_OFF",
+        "MULTIPLEXING_LOW",
+        "MULTIPLEXING_MIDDLE",
+        "MULTIPLEXING_HIGH"
+      ],
+      "group": "advanced"
+    }
+  ]
+}
