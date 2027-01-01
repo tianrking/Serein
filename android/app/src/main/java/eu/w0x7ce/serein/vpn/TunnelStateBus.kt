@@ -30,7 +30,8 @@ data class TunnelRuntimeState(
     val activeConnections: List<LiveConnection> = emptyList(),
     val watchdogRestarts: Int = 0,
     val errorMessage: String? = null,
-    val usingNativeCore: Boolean = false
+    val usingNativeCore: Boolean = false,
+    val tunActive: Boolean = false
 ) {
     val isConnected: Boolean
         get() = status == TunnelStatus.CONNECTED

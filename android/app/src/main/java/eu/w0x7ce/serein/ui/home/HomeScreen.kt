@@ -284,11 +284,12 @@ private fun CompactControlPanel(
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
     val dotColor by animateColorAsState(
-        targetValue = when (tunnelState.status) {
-            TunnelStatus.CONNECTED -> palette.success
-            TunnelStatus.CONNECTING, TunnelStatus.RECONNECTING -> palette.warning
-            TunnelStatus.ERROR -> palette.error
-            TunnelStatus.DISCONNECTED -> palette.muted.copy(alpha = 0.42f)
+        targetValue = when {
+            tunnelState.status == TunnelStatus.CONNECTED && tunnelState.tunActive -> palette.success
+            tunnelState.status == TunnelStatus.CONNECTED -> palette.warning
+            tunnelState.status == TunnelStatus.CONNECTING || tunnelState.status == TunnelStatus.RECONNECTING -> palette.warning
+            tunnelState.status == TunnelStatus.ERROR -> palette.error
+            else -> palette.muted.copy(alpha = 0.42f)
         },
         animationSpec = tween(220),
         label = "statusDot"
@@ -357,15 +358,21 @@ private fun CompactControlPanel(
 
                 val statusSubline = if (selectedNode == null) {
                     strings.home.selectNodePrompt
+                } else if (tunnelState.isConnected && tunnelState.tunActive) {
+                    "VPN · ${formatClock(elapsedSeconds)} · ↓ ${formatRate(tunnelState.rxBytesPerSec)} · ↑ ${formatRate(tunnelState.txBytesPerSec)}"
                 } else if (tunnelState.isConnected) {
-                    "${formatClock(elapsedSeconds)} · ↓ ${formatRate(tunnelState.rxBytesPerSec)} · ↑ ${formatRate(tunnelState.txBytesPerSec)}"
+                    "SOCKS 127.0.0.1:${tunnelState.localSocksPort} · ${formatClock(elapsedSeconds)}"
                 } else {
                     "${strings.tunnel.labelFor(tunnelState.status)} · ${selectedNode.protocol.shortBadge} · ${formatLatency(selectedNode.latencyMs, strings.home.latencyTimeout)}"
                 }
 
                 Text(
                     text = statusSubline,
-                    color = if (tunnelState.isConnected) palette.success else palette.muted,
+                    color = when {
+                        tunnelState.isConnected && tunnelState.tunActive -> palette.success
+                        tunnelState.isConnected -> palette.warning
+                        else -> palette.muted
+                    },
                     fontSize = 11.sp,
                     fontFamily = if (tunnelState.isConnected) FontFamily.Monospace else FontFamily.SansSerif,
                     maxLines = 1,

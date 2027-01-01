@@ -292,7 +292,8 @@ class SereinVpnService : VpnService() {
                         localSocksPort = exposedPort,
                         connectedSinceMs = if (isHotSwap && it.connectedSinceMs > 0L) it.connectedSinceMs else now,
                         errorMessage = null,
-                        usingNativeCore = nativeCoreStarted
+                        usingNativeCore = nativeCoreStarted,
+                        tunActive = tunInterface != null
                     )
                 }
 

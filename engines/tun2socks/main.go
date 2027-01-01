@@ -52,10 +52,11 @@ func main() {
 	}()
 
 	failAndExit := func(format string, args ...any) {
-		_, _ = ctrlConn.Write([]byte{'E'})
+		msg := fmt.Sprintf(format, args...)
+		_, _ = ctrlConn.Write(append([]byte{'E'}, []byte(msg)...))
 		_ = ctrlConn.Close()
 		_ = unix.Close(tunFD)
-		log.Fatalf(format, args...)
+		log.Fatalf("%s", msg)
 	}
 
 	v4Prefix, err := netip.ParsePrefix(*ipv4CIDR)
@@ -87,7 +88,11 @@ func main() {
 
 	nativeTun, err := tun.New(tunOpts)
 	if err != nil {
-		failAndExit("tun.New failed: %v", err)
+		log.Printf("tun.New failed (falling back to zero-ioctl rawFdGVisorTun): %v", err)
+		nativeTun, err = newRawFdGVisorTun(tunFD, uint32(*mtu))
+		if err != nil {
+			failAndExit("rawFdGVisorTun init failed: %v", err)
+		}
 	}
 	defer func() {
 		_ = nativeTun.Close()
@@ -143,12 +148,14 @@ func receiveTunFD(sockPath string) (int, *net.UnixConn, error) {
 	if err := os.Chmod(sockPath, 0o600); err != nil {
 		return -1, nil, fmt.Errorf("chmod %s: %w", sockPath, err)
 	}
+	log.Printf("listening for tunFd handoff on %s", sockPath)
 
 	_ = ln.SetDeadline(time.Now().Add(10 * time.Second))
 	conn, err := ln.AcceptUnix()
 	if err != nil {
 		return -1, nil, fmt.Errorf("accept unix: %w", err)
 	}
+	log.Printf("accepted tunFd handoff connection")
 
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	rawConn, err := conn.SyscallConn()
@@ -160,7 +167,7 @@ func receiveTunFD(sockPath string) (int, *net.UnixConn, error) {
 	var receivedFD = -1
 	var recvErr error
 	dataBuf := make([]byte, 16)
-	oobBuf := make([]byte, unix.CmsgSpace(4))
+	oobBuf := make([]byte, unix.CmsgSpace(4*4))
 
 	controlErr := rawConn.Read(func(fd uintptr) bool {
 		_, oobn, _, _, rerr := unix.Recvmsg(int(fd), dataBuf, oobBuf, 0)
@@ -207,6 +214,7 @@ func receiveTunFD(sockPath string) (int, *net.UnixConn, error) {
 		return -1, nil, fmt.Errorf("invalid received fd: %d", receivedFD)
 	}
 	_ = conn.SetReadDeadline(time.Time{})
+	log.Printf("received tunFd=%d via SCM_RIGHTS", receivedFD)
 	return receivedFD, conn, nil
 }
 

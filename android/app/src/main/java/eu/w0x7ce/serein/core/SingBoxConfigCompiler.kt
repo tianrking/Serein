@@ -72,9 +72,7 @@ object SingBoxConfigCompiler {
                     }
                 }
                 put("final", if (isDirect) "dns-local" else "dns-remote")
-                if (options.settings.fakeIpDns && options.includeTunInbound) {
-                    put("strategy", if (options.settings.ipv6Enabled) "prefer_ipv4" else "ipv4_only")
-                }
+                put("strategy", if (options.settings.ipv6Enabled) "prefer_ipv4" else "ipv4_only")
             }
 
             // Inbounds (sing-box 1.13+ / 1.14.x: sniffing uses route.rules action="sniff")

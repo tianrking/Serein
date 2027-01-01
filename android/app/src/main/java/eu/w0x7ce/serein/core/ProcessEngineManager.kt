@@ -46,6 +46,7 @@ class ProcessEngineManager(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val handles = ConcurrentHashMap<String, EngineProcessHandle>()
     private val processes = ConcurrentHashMap<String, Process>()
+    private val logDrainers = ConcurrentHashMap<String, Job>()
     private val watchdogs = ConcurrentHashMap<String, Job>()
     private val stoppingEngines = ConcurrentHashMap.newKeySet<String>()
 
@@ -109,6 +110,7 @@ class ProcessEngineManager(private val context: Context) {
         if (binary.exists() && binary.canExecute() && (engineId != "core-singbox" || !goCoreBridge.isAvailable())) {
             val process = spawnSidecarProcess(engineId, binary, node, configFile, port)
             processes[engineId] = process
+            attachProcessLogDrainer(engineId, process)
             val handle = EngineProcessHandle(
                 engineId = engineId,
                 localPort = port,
@@ -140,6 +142,7 @@ class ProcessEngineManager(private val context: Context) {
     fun stopEngine(engineId: String) {
         stoppingEngines.add(engineId)
         watchdogs.remove(engineId)?.cancel()
+        logDrainers.remove(engineId)?.cancel()
         processes.remove(engineId)?.let { proc ->
             runCatching {
                 proc.destroy()
@@ -220,11 +223,13 @@ class ProcessEngineManager(private val context: Context) {
                 .start()
         }.getOrNull() ?: return false
         processes[TUN2SOCKS_ENGINE_ID] = proc
+        attachProcessLogDrainer(TUN2SOCKS_ENGINE_ID, proc)
 
         val deadline = System.currentTimeMillis() + 3000L
         while (!sockFile.exists() && System.currentTimeMillis() < deadline) {
             if (!proc.isAlive) {
-                val log = runCatching { proc.inputStream.bufferedReader().readText().take(300) }.getOrDefault("")
+                Thread.sleep(60L)
+                val log = runCatching { engineLogFile(TUN2SOCKS_ENGINE_ID).readText().takeLast(400) }.getOrDefault("")
                 Log.w(TAG, "tun2socks exited before socket ready: $log")
                 stopTun2SocksBridge()
                 return false
@@ -238,19 +243,44 @@ class ProcessEngineManager(private val context: Context) {
         }
 
         val ackOk = runCatching {
-            LocalSocket(LocalSocket.SOCKET_STREAM).use { localSocket ->
-                localSocket.soTimeout = 3500
-                localSocket.connect(
-                    LocalSocketAddress(sockFile.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM)
-                )
-                localSocket.setFileDescriptorsForSend(arrayOf(tunPfd.fileDescriptor))
-                localSocket.outputStream.write(byteArrayOf(1))
-                localSocket.outputStream.flush()
-                val ack = localSocket.inputStream.read()
-                ack == 'K'.code
+            val address = LocalSocketAddress(sockFile.absolutePath, LocalSocketAddress.Namespace.FILESYSTEM)
+            var connectedSocket: LocalSocket? = null
+            var lastConnectErr: Throwable? = null
+            for (attempt in 1..12) {
+                val candidate = LocalSocket(LocalSocket.SOCKET_STREAM)
+                try {
+                    candidate.connect(address)
+                    connectedSocket = candidate
+                    break
+                } catch (err: Throwable) {
+                    lastConnectErr = err
+                    runCatching { candidate.close() }
+                    if (attempt < 12) Thread.sleep(50L)
+                }
+            }
+            val localSocket = connectedSocket ?: throw (lastConnectErr ?: IllegalStateException("LocalSocket connect failed"))
+            localSocket.use { socket ->
+                socket.soTimeout = 3500
+                socket.setFileDescriptorsForSend(arrayOf(tunPfd.fileDescriptor))
+                socket.outputStream.write(byteArrayOf(1))
+                socket.outputStream.flush()
+                val ack = socket.inputStream.read()
+                if (ack == 'K'.code) {
+                    true
+                } else {
+                    val buf = ByteArray(512)
+                    val extraLen = runCatching { socket.inputStream.read(buf) }.getOrDefault(-1)
+                    val detail = if (extraLen > 0) String(buf, 0, extraLen).trim() else "no detail"
+                    val msg = "tun2socks rejected tunFd (ack=$ack): $detail"
+                    Log.w(TAG, msg)
+                    appendEngineLog(TUN2SOCKS_ENGINE_ID, msg)
+                    false
+                }
             }
         }.onFailure { err ->
-            Log.w(TAG, "Failed to hand off tunFd to tun2socks", err)
+            val msg = "Failed to hand off tunFd to tun2socks: ${err.message}"
+            Log.w(TAG, msg, err)
+            appendEngineLog(TUN2SOCKS_ENGINE_ID, msg)
         }.getOrDefault(false)
 
         if (!ackOk || !proc.isAlive) {
@@ -311,9 +341,13 @@ class ProcessEngineManager(private val context: Context) {
 
         val proc = ProcessBuilder(binary.absolutePath, "run", "-c", cfgFile.absolutePath)
             .directory(dir)
+            .apply {
+                resolveAndroidCaCertDirs()?.let { environment()["SSL_CERT_DIR"] = it }
+            }
             .redirectErrorStream(true)
             .start()
         processes["core-singbox"] = proc
+        attachProcessLogDrainer("core-singbox", proc)
 
         val handle = EngineProcessHandle(
             engineId = "core-singbox",
@@ -339,6 +373,7 @@ class ProcessEngineManager(private val context: Context) {
     ): Process {
         val normalized = engineId.lowercase()
         val envExtra = mutableMapOf<String, String>()
+        resolveAndroidCaCertDirs()?.let { envExtra["SSL_CERT_DIR"] = it }
         val cmd = when {
             normalized.contains("anytls") -> buildList {
                 add(binary.absolutePath)
@@ -404,6 +439,7 @@ class ProcessEngineManager(private val context: Context) {
                 if (respawned != null) {
                     restarts++
                     processes[engineId] = respawned
+                    attachProcessLogDrainer(engineId, respawned)
                     onRestarted(restarts)
                 } else {
                     Log.e(TAG, "Failed to restart L5 engine '$engineId'")
@@ -455,10 +491,55 @@ class ProcessEngineManager(private val context: Context) {
         return file
     }
 
+    private fun resolveAndroidCaCertDirs(): String? {
+        val dirs = listOf(
+            "/apex/com.android.conscrypt/cacerts",
+            "/system/etc/security/cacerts"
+        ).filter { File(it).isDirectory }
+        return dirs.takeIf { it.isNotEmpty() }?.joinToString(File.pathSeparator)
+    }
+
+    private fun engineLogFile(engineId: String): File {
+        val dir = File(context.noBackupFilesDir, "engines").apply { mkdirs() }
+        return File(dir, "$engineId.log")
+    }
+
+    private fun appendEngineLog(engineId: String, line: String) {
+        runCatching {
+            val file = engineLogFile(engineId)
+            if (file.exists() && file.length() > MAX_ENGINE_LOG_BYTES) {
+                val tail = file.readText().takeLast(MAX_ENGINE_LOG_BYTES / 2)
+                file.writeText(tail)
+            }
+            file.appendText("${line.trimEnd()}\n")
+        }
+    }
+
+    private fun attachProcessLogDrainer(engineId: String, proc: Process) {
+        logDrainers.remove(engineId)?.cancel()
+        runCatching {
+            val file = engineLogFile(engineId)
+            if (file.exists() && file.length() > MAX_ENGINE_LOG_BYTES) {
+                file.writeText("")
+            }
+        }
+        logDrainers[engineId] = scope.launch {
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        Log.i(TAG, "[$engineId] $line")
+                        appendEngineLog(engineId, line)
+                    }
+                }
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "SereinEngineMgr"
         const val TUN2SOCKS_ENGINE_ID = "engine-tun2socks"
         const val WATCHDOG_DELAY_MS = 200L
+        private const val MAX_ENGINE_LOG_BYTES = 32 * 1024
     }
 }
 
