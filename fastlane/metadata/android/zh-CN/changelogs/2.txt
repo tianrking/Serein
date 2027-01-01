@@ -1,0 +1,5 @@
+Serein v1.0.0 正式发布：
+• 支持 VLESS-REALITY、Hysteria2、Shadowsocks、Trojan、WireGuard、AnyTLS、Mieru 等多协议加密隧道
+• 全新「数据」工作台：实时波形、分流/协议占比、网站与应用 UID 归因、域名树、Waterfall 瀑布条及全屏三标签连接透视页
+• 自动 GeoIP 识别服务器所在地区与 27 枚高清矢量圆形国旗，支持折叠式手动覆盖
+• 中英双语界面、6 套主题、离线扫码导入，全面兼容 Android 15+ 16 KB 页大小
