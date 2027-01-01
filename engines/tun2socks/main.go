@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
+	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +31,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	sockPath := flag.String("sock", "", "Unix domain socket path for SCM_RIGHTS tunFd handoff")
 	proxyAddr := flag.String("proxy", "127.0.0.1:10808", "Upstream SOCKS5 proxy address")
+	metaAddr := flag.String("meta", "", "Optional local HTTP address for flow 4-tuple attribution (e.g. 127.0.0.1:9100)")
 	mtu := flag.Uint("mtu", 1500, "TUN MTU")
 	ipv4CIDR := flag.String("ipv4", "172.19.0.1/30", "TUN IPv4 CIDR")
 	ipv6CIDR := flag.String("ipv6", "", "Optional TUN IPv6 CIDR")
@@ -98,8 +103,33 @@ func main() {
 		_ = nativeTun.Close()
 	}()
 
+	flows := newFlowRegistry()
+	if *metaAddr != "" {
+		ln, listenErr := net.Listen("tcp", *metaAddr)
+		if listenErr != nil {
+			log.Printf("warning: failed to listen meta endpoint %s: %v", *metaAddr, listenErr)
+		} else {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/flows", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(flows.snapshot(time.Now().UnixMilli()))
+			})
+			metaSrv := &http.Server{Handler: mux}
+			go func() {
+				if err := metaSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+					log.Printf("meta server stopped: %v", err)
+				}
+			}()
+			defer func() {
+				_ = metaSrv.Close()
+			}()
+			log.Printf("flow attribution endpoint listening on http://%s/flows", *metaAddr)
+		}
+	}
+
 	handler := &socksTunHandler{
 		socksClient: socks.NewClient(N.SystemDialer, M.ParseSocksaddr(*proxyAddr), socks.Version5, "", ""),
+		flows:       flows,
 	}
 
 	stack, err := tun.NewStack("gvisor", tun.StackOptions{
@@ -218,8 +248,75 @@ func receiveTunFD(sockPath string) (int, *net.UnixConn, error) {
 	return receivedFD, conn, nil
 }
 
+type flowMeta struct {
+	Proto    int    `json:"p"`
+	SrcAddr  string `json:"sa"`
+	SrcPort  uint16 `json:"sp"`
+	DstAddr  string `json:"da"`
+	DstPort  uint16 `json:"dp"`
+	closedAt int64
+}
+
+type flowRegistry struct {
+	mu    sync.RWMutex
+	items map[int]flowMeta
+}
+
+func newFlowRegistry() *flowRegistry {
+	return &flowRegistry{
+		items: make(map[int]flowMeta),
+	}
+}
+
+func (r *flowRegistry) register(loopbackPort int, proto int, src M.Socksaddr, dst M.Socksaddr) {
+	if r == nil || loopbackPort <= 0 {
+		return
+	}
+	r.mu.Lock()
+	r.items[loopbackPort] = flowMeta{
+		Proto:    proto,
+		SrcAddr:  src.Addr.String(),
+		SrcPort:  src.Port,
+		DstAddr:  dst.Addr.String(),
+		DstPort:  dst.Port,
+		closedAt: 0,
+	}
+	r.mu.Unlock()
+}
+
+func (r *flowRegistry) markClosed(loopbackPort int, nowMs int64) {
+	if r == nil || loopbackPort <= 0 {
+		return
+	}
+	r.mu.Lock()
+	if meta, ok := r.items[loopbackPort]; ok && meta.closedAt == 0 {
+		meta.closedAt = nowMs
+		r.items[loopbackPort] = meta
+	}
+	r.mu.Unlock()
+}
+
+func (r *flowRegistry) snapshot(nowMs int64) map[string]flowMeta {
+	const graceMs = 15_000
+	out := make(map[string]flowMeta)
+	if r == nil {
+		return out
+	}
+	r.mu.Lock()
+	for port, meta := range r.items {
+		if meta.closedAt > 0 && nowMs-meta.closedAt > graceMs {
+			delete(r.items, port)
+			continue
+		}
+		out[strconv.Itoa(port)] = meta
+	}
+	r.mu.Unlock()
+	return out
+}
+
 type socksTunHandler struct {
 	socksClient *socks.Client
+	flows       *flowRegistry
 }
 
 func (h *socksTunHandler) JudgeFlow(network uint8, source netip.AddrPort, destination netip.AddrPort, firstPacket []byte) tun.FlowVerdict {
@@ -256,6 +353,10 @@ func (h *socksTunHandler) NewConnectionEx(
 		defer func() {
 			_ = upstream.Close()
 		}()
+		if tcpAddr, ok := upstream.LocalAddr().(*net.TCPAddr); ok && h.flows != nil {
+			h.flows.register(tcpAddr.Port, 6, source, destination)
+			defer h.flows.markClosed(tcpAddr.Port, time.Now().UnixMilli())
+		}
 
 		err = bufio.CopyConn(ctx, conn, upstream)
 	}()
@@ -287,6 +388,10 @@ func (h *socksTunHandler) NewPacketConnectionEx(
 		defer func() {
 			_ = upstream.Close()
 		}()
+		if udpAddr, ok := upstream.LocalAddr().(*net.UDPAddr); ok && h.flows != nil {
+			h.flows.register(udpAddr.Port, 17, source, destination)
+			defer h.flows.markClosed(udpAddr.Port, time.Now().UnixMilli())
+		}
 
 		err = bufio.CopyPacketConn(ctx, conn, bufio.NewPacketConn(upstream))
 	}()

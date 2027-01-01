@@ -1,6 +1,7 @@
 package eu.w0x7ce.serein
 
 import eu.w0x7ce.serein.core.ClashApiTelemetryClient
+import eu.w0x7ce.serein.core.ResolvedAppOwner
 import eu.w0x7ce.serein.core.TrafficAnalyticsTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,5 +152,113 @@ class TrafficAnalyticsTrackerTest {
         assertEquals(0, s4.capturedFlows.size)
         assertEquals(0, s4.siteStats.size)
         assertEquals(0L, s4.rxBytesPerSec)
+    }
+
+    @Test
+    fun extractsRootDomainsAndComputesAppRouteProtocolDimensionsAndExport() {
+        assertEquals("googleapis.com", TrafficAnalyticsTracker.extractRootDomain("play-fe.googleapis.com"))
+        assertEquals("example.co.uk", TrafficAnalyticsTracker.extractRootDomain("a.b.example.co.uk"))
+        assertEquals("example.com.cn", TrafficAnalyticsTracker.extractRootDomain("api.example.com.cn"))
+        assertEquals("1.1.1.1", TrafficAnalyticsTracker.extractRootDomain("1.1.1.1"))
+
+        val tracker = TrafficAnalyticsTracker()
+        tracker.reset(nowMs = 1_000L)
+        val raw = """
+            {
+              "downloadTotal": 160000,
+              "uploadTotal": 12000,
+              "memory": 12000000,
+              "connections": [
+                {
+                  "id": "f1",
+                  "upload": 4000,
+                  "download": 80000,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["proxy"],
+                  "rule": "final",
+                  "metadata": {"network": "tcp", "sourcePort": "50001", "destinationIP": "142.250.1.1", "destinationPort": "443", "host": "play-fe.googleapis.com"}
+                },
+                {
+                  "id": "f2",
+                  "upload": 2000,
+                  "download": 40000,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["proxy"],
+                  "rule": "final",
+                  "metadata": {"network": "tcp", "sourcePort": "50002", "destinationIP": "142.250.1.2", "destinationPort": "443", "host": "android.googleapis.com"}
+                },
+                {
+                  "id": "f3",
+                  "upload": 1000,
+                  "download": 30000,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["direct"],
+                  "rule": "domain_suffix",
+                  "rulePayload": ".cn",
+                  "metadata": {"network": "tcp", "sourcePort": "50003", "destinationIP": "114.114.114.114", "destinationPort": "80", "host": "static.example.cn"}
+                },
+                {
+                  "id": "f4",
+                  "upload": 500,
+                  "download": 500,
+                  "start": "2027-01-01T08:00:00Z",
+                  "chains": ["proxy"],
+                  "rule": "hijack-dns",
+                  "metadata": {"network": "udp", "sourcePort": "50004", "destinationIP": "1.1.1.1", "destinationPort": "53", "host": "1.1.1.1"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val snap = ClashApiTelemetryClient.parseConnectionsJson(raw, nowMs = 3_000L)
+        val summary = tracker.ingest(
+            snapshot = snap,
+            nowMs = 3_000L,
+            appOwnerLookup = { conn ->
+                when (conn.sourcePort) {
+                    50001, 50002 -> ResolvedAppOwner(10100, "Google Play", "com.android.vending")
+                    50003 -> ResolvedAppOwner(10200, "Chrome", "com.android.chrome")
+                    else -> null
+                }
+            }
+        )
+
+        // Root site aggregation merges play-fe + android under googleapis.com
+        assertEquals("googleapis.com", summary.rootSiteStats.first().domain)
+        assertEquals(2, summary.rootSiteStats.first().requestCount)
+
+        // App attribution groups flows by packageName and collects topDomains
+        assertEquals(2, summary.appStats.size)
+        val playApp = summary.appStats.first()
+        assertEquals("com.android.vending", playApp.packageName)
+        assertEquals("Google Play", playApp.appName)
+        assertEquals(2, playApp.requestCount)
+        assertEquals(2, playApp.topDomains.size)
+
+        // Route split contains PROXY & DIRECT
+        assertEquals("PROXY", summary.routeBreakdown.first().route)
+        assertTrue(summary.routeBreakdown.any { it.route == "DIRECT" })
+
+        // Protocol split classifies HTTPS, HTTP, DNS
+        val protoLabels = summary.protocolBreakdown.map { it.label }.toSet()
+        assertTrue("HTTPS" in protoLabels)
+        assertTrue("HTTP" in protoLabels)
+        assertTrue("DNS" in protoLabels)
+
+        // Export JSON contains key sections
+        val jsonReport = TrafficAnalyticsTracker.exportReportJson(
+            nodeName = "Test-Node",
+            totalRxBytes = summary.totalRxBytes,
+            totalTxBytes = summary.totalTxBytes,
+            peakRxBytesPerSec = summary.peakRxBytesPerSec,
+            avgRxBytesPerSec = summary.avgRxBytesPerSec,
+            routeBreakdown = summary.routeBreakdown,
+            protocolBreakdown = summary.protocolBreakdown,
+            rootSites = summary.rootSiteStats,
+            apps = summary.appStats,
+            flows = summary.capturedFlows
+        )
+        assertTrue(jsonReport.contains("\"topApps\""))
+        assertTrue(jsonReport.contains("\"com.android.vending\""))
+        assertTrue(jsonReport.contains("\"googleapis.com\""))
     }
 }

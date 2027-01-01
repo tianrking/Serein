@@ -70,6 +70,7 @@ object ClashApiTelemetryClient {
             val rawHost = meta["host"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: destIp
             if (rawHost.isBlank()) return@mapNotNull null
             val port = meta["destinationPort"]?.jsonPrimitive?.content.orEmpty()
+            val sourcePort = meta["sourcePort"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
             val network = meta["network"]?.jsonPrimitive?.content?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
                 ?: meta["type"]?.jsonPrimitive?.content?.uppercase(Locale.US)
                 ?: "TCP"
@@ -108,7 +109,9 @@ object ClashApiTelemetryClient {
                 downloadBytes = dl,
                 uploadBytes = ul,
                 isActive = true,
-                startedAtMs = startedAtMs
+                startedAtMs = startedAtMs,
+                sourcePort = sourcePort,
+                durationMs = (nowMs - startedAtMs).coerceAtLeast(0L)
             )
         }.orEmpty()
 

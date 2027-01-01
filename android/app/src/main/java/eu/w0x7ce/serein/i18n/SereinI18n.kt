@@ -182,7 +182,28 @@ data class EngineStrings(
     val flowClosedBadge: String,
     val emptySitesActive: String,
     val emptySitesIdle: String,
-    val emptyCaptureMatch: String
+    val emptyCaptureMatch: String,
+    val tabOverview: String,
+    val tabSitesShort: String,
+    val tabApps: String,
+    val tabCaptureShort: String,
+    val captureExport: String,
+    val metricAvgLabel: String,
+    val sectionRouteSplit: String,
+    val sectionProtocolSplit: String,
+    val sectionTopSites: String,
+    val sectionTopApps: String,
+    val viewAll: String,
+    val groupByRootSite: String,
+    val groupByExactHost: String,
+    val filterReject: String,
+    val emptyAppsActive: String,
+    val emptyAppsIdle: String,
+    val activeFilterTemplate: String,
+    val routeProxyLabel: String,
+    val routeDirectLabel: String,
+    val routeRejectLabel: String,
+    val appTopDomainsEmpty: String
 )
 
 @Immutable
@@ -356,6 +377,9 @@ data class SheetStrings(
     val flowDetailRoute: String,
     val flowDetailTraffic: String,
     val flowDetailStatus: String,
+    val flowDetailApp: String,
+    val flowDetailDuration: String,
+    val flowDetailSpeed: String,
     val consentTitle: String,
     val consentBody: String,
     val consentDeny: String,
@@ -435,7 +459,8 @@ data class ToastStrings(
     val demoExited: String,
     val profileDeletedTemplate: String,
     val profilesCleared: String,
-    val languageChangedTemplate: String
+    val languageChangedTemplate: String,
+    val trafficReportCopied: String
 )
 
 @Immutable

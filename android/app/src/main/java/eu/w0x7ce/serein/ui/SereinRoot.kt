@@ -174,6 +174,7 @@ fun SereinRoot(
                                 rxRateSamples = uiState.rxRateSamples,
                                 txRateSamples = uiState.txRateSamples,
                                 onToggleCapturePaused = viewModel::toggleCapturePaused,
+                                onExportReport = viewModel::exportTrafficReportToClipboard,
                                 onClearCapturedTraffic = viewModel::clearCapturedTraffic,
                                 onSelectConnection = { conn ->
                                     viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
@@ -848,6 +849,14 @@ private fun ConnectionRuleSheetContent(
     }
     SheetHeader(connection.host, onDismiss)
     InsetGroupedCard {
+        if (connection.packageName.isNotBlank()) {
+            FlowDetailRow(
+                label = strings.sheets.flowDetailApp,
+                value = "${connection.appName} (${connection.packageName})",
+                valueColor = palette.accent
+            )
+            InsetHairline(startIndent = 16.dp)
+        }
         FlowDetailRow(
             label = strings.sheets.flowDetailDestination,
             value = buildString {
@@ -869,6 +878,22 @@ private fun ConnectionRuleSheetContent(
             label = strings.sheets.flowDetailTraffic,
             value = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.downloadBytes)} · ↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.uploadBytes)}"
         )
+        if (connection.isActive && (connection.rxBytesPerSec > 0L || connection.txBytesPerSec > 0L)) {
+            InsetHairline(startIndent = 16.dp)
+            FlowDetailRow(
+                label = strings.sheets.flowDetailSpeed,
+                value = "↓ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.rxBytesPerSec)}/s · ↑ ${eu.w0x7ce.serein.core.ClashApiTelemetryClient.formatCompactBytes(connection.txBytesPerSec)}/s",
+                valueColor = palette.success
+            )
+        }
+        if (connection.durationMs > 0L) {
+            InsetHairline(startIndent = 16.dp)
+            FlowDetailRow(
+                label = strings.sheets.flowDetailDuration,
+                value = if (connection.durationMs < 1000L) "${connection.durationMs}ms"
+                else String.format(java.util.Locale.US, "%.1fs", connection.durationMs / 1000.0)
+            )
+        }
         InsetHairline(startIndent = 16.dp)
         FlowDetailRow(
             label = strings.sheets.flowDetailStatus,

@@ -2,11 +2,13 @@ package main
 
 import (
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	M "github.com/sagernet/sing/common/metadata"
 	"golang.org/x/sys/unix"
 )
 
@@ -87,5 +89,34 @@ func TestReceiveTunFDViaSCMRights(t *testing.T) {
 	ack := make([]byte, 1)
 	if _, err := client.Read(ack); err != nil || ack[0] != 'K' {
 		t.Fatalf("expected ACK 'K', got %q err=%v", ack, err)
+	}
+}
+
+func TestFlowRegistryLifecycle(t *testing.T) {
+	reg := newFlowRegistry()
+	src := M.SocksaddrFrom(netip.MustParseAddr("172.19.0.1"), 54321)
+	dst := M.SocksaddrFrom(netip.MustParseAddr("142.250.1.1"), 443)
+
+	reg.register(41000, 6, src, dst)
+	snap1 := reg.snapshot(1000)
+	meta, ok := snap1["41000"]
+	if !ok {
+		t.Fatalf("expected loopback port 41000 in snapshot")
+	}
+	if meta.Proto != 6 || meta.SrcPort != 54321 || meta.DstPort != 443 || meta.DstAddr != "142.250.1.1" {
+		t.Fatalf("unexpected meta: %+v", meta)
+	}
+
+	// Closing keeps entry during the 15s grace period.
+	reg.markClosed(41000, 2000)
+	snap2 := reg.snapshot(10000)
+	if _, ok := snap2["41000"]; !ok {
+		t.Fatalf("expected closed entry to remain during grace period")
+	}
+
+	// After 15s grace period, entry is pruned.
+	snap3 := reg.snapshot(18000)
+	if _, ok := snap3["41000"]; ok {
+		t.Fatalf("expected closed entry to be pruned after grace period")
 	}
 }

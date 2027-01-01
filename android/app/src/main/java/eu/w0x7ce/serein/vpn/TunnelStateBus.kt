@@ -1,8 +1,11 @@
 package eu.w0x7ce.serein.vpn
 
 import eu.w0x7ce.serein.core.TrafficAnalyticsTracker
+import eu.w0x7ce.serein.model.AppTrafficStat
 import eu.w0x7ce.serein.model.LiveConnection
+import eu.w0x7ce.serein.model.ProtocolBreakdownStat
 import eu.w0x7ce.serein.model.ProtocolType
+import eu.w0x7ce.serein.model.RouteBreakdownStat
 import eu.w0x7ce.serein.model.SiteTrafficStat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,10 +34,15 @@ data class TunnelRuntimeState(
     val totalTxBytes: Long = 0L,
     val peakRxBytesPerSec: Long = 0L,
     val peakTxBytesPerSec: Long = 0L,
+    val avgRxBytesPerSec: Long = 0L,
     val coreMemoryBytes: Long = 0L,
     val activeConnections: List<LiveConnection> = emptyList(),
     val capturedFlows: List<LiveConnection> = emptyList(),
     val siteStats: List<SiteTrafficStat> = emptyList(),
+    val rootSiteStats: List<SiteTrafficStat> = emptyList(),
+    val appStats: List<AppTrafficStat> = emptyList(),
+    val routeBreakdown: List<RouteBreakdownStat> = emptyList(),
+    val protocolBreakdown: List<ProtocolBreakdownStat> = emptyList(),
     val totalRequestsCaptured: Int = 0,
     val capturePaused: Boolean = false,
     val watchdogRestarts: Int = 0,
@@ -75,8 +83,13 @@ object TunnelStateBus {
             it.copy(
                 peakRxBytesPerSec = 0L,
                 peakTxBytesPerSec = 0L,
+                avgRxBytesPerSec = 0L,
                 capturedFlows = emptyList(),
                 siteStats = emptyList(),
+                rootSiteStats = emptyList(),
+                appStats = emptyList(),
+                routeBreakdown = emptyList(),
+                protocolBreakdown = emptyList(),
                 totalRequestsCaptured = 0
             )
         }

@@ -193,7 +193,8 @@ class ProcessEngineManager(private val context: Context) {
         socksPort: Int,
         mtu: Int,
         ipv4Cidr: String,
-        ipv6Cidr: String? = null
+        ipv6Cidr: String? = null,
+        metaPort: Int = 9100
     ): Boolean {
         val binary = File(context.applicationInfo.nativeLibraryDir, "libengine_tun2socks.so")
         if (!binary.exists() || !binary.canExecute()) return false
@@ -209,6 +210,9 @@ class ProcessEngineManager(private val context: Context) {
             add(binary.absolutePath)
             add("--sock"); add(sockFile.absolutePath)
             add("--proxy"); add("127.0.0.1:$socksPort")
+            if (metaPort in 1..65535) {
+                add("--meta"); add("127.0.0.1:$metaPort")
+            }
             add("--mtu"); add(mtu.toString())
             add("--ipv4"); add(ipv4Cidr)
             if (!ipv6Cidr.isNullOrBlank()) {

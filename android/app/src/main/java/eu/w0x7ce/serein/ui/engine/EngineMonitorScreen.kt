@@ -50,8 +50,11 @@ import androidx.compose.ui.unit.sp
 import eu.w0x7ce.serein.core.ClashApiTelemetryClient
 import eu.w0x7ce.serein.core.ProcessEngineManager
 import eu.w0x7ce.serein.i18n.LocalSereinStrings
+import eu.w0x7ce.serein.model.AppTrafficStat
 import eu.w0x7ce.serein.model.EngineDescriptor
 import eu.w0x7ce.serein.model.LiveConnection
+import eu.w0x7ce.serein.model.ProtocolBreakdownStat
+import eu.w0x7ce.serein.model.RouteBreakdownStat
 import eu.w0x7ce.serein.model.SereinSnapshot
 import eu.w0x7ce.serein.model.SiteTrafficStat
 import eu.w0x7ce.serein.ui.components.AppleChevron
@@ -68,7 +71,8 @@ private enum class CaptureFilter {
     ALL,
     LIVE,
     PROXY,
-    DIRECT
+    DIRECT,
+    REJECT
 }
 
 @Composable
@@ -79,14 +83,18 @@ fun EngineMonitorScreen(
     rxRateSamples: List<Long>,
     txRateSamples: List<Long>,
     onToggleCapturePaused: () -> Unit,
+    onExportReport: () -> Unit,
     onClearCapturedTraffic: () -> Unit,
     onSelectConnection: (LiveConnection) -> Unit
 ) {
     val palette = LocalSereinPalette.current
     val strings = LocalSereinStrings.current
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var groupByRootDomain by rememberSaveable { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var captureFilter by rememberSaveable { mutableStateOf(CaptureFilter.ALL) }
+    var drillAppPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var drillAppLabel by rememberSaveable { mutableStateOf<String?>(null) }
 
     val activeEngineIds = remember(tunnelState.status, tunnelState.activeEngineId) {
         if (tunnelState.isActive) {
@@ -104,26 +112,45 @@ fun EngineMonitorScreen(
         }
     }
 
-    val filteredFlows = remember(tunnelState.capturedFlows, searchQuery, captureFilter) {
+    val displayedSites = remember(groupByRootDomain, tunnelState.rootSiteStats, tunnelState.siteStats) {
+        if (groupByRootDomain && tunnelState.rootSiteStats.isNotEmpty()) {
+            tunnelState.rootSiteStats
+        } else {
+            tunnelState.siteStats
+        }
+    }
+
+    val filteredFlows = remember(tunnelState.capturedFlows, searchQuery, captureFilter, drillAppPackage) {
         val q = searchQuery.trim().lowercase(Locale.US)
+        val pkgFilter = drillAppPackage
         tunnelState.capturedFlows.filter { flow ->
+            if (!pkgFilter.isNullOrBlank() && flow.packageName != pkgFilter) return@filter false
             val filterMatch = when (captureFilter) {
                 CaptureFilter.ALL -> true
                 CaptureFilter.LIVE -> flow.isActive
                 CaptureFilter.PROXY -> !flow.target.equals("direct", true) && !flow.target.equals("reject", true)
                 CaptureFilter.DIRECT -> flow.target.equals("direct", true)
+                CaptureFilter.REJECT -> flow.target.equals("reject", true)
             }
             if (!filterMatch) return@filter false
             if (q.isEmpty()) return@filter true
             flow.host.lowercase(Locale.US).contains(q) ||
                 flow.destinationIp.lowercase(Locale.US).contains(q) ||
+                flow.appName.lowercase(Locale.US).contains(q) ||
+                flow.packageName.lowercase(Locale.US).contains(q) ||
                 flow.target.lowercase(Locale.US).contains(q) ||
                 flow.rule.lowercase(Locale.US).contains(q)
         }
     }
 
-    val maxSiteBytes = remember(tunnelState.siteStats) {
-        tunnelState.siteStats.maxOfOrNull { it.totalBytes }?.coerceAtLeast(1L) ?: 1L
+    val maxSiteBytes = remember(displayedSites) {
+        displayedSites.maxOfOrNull { it.totalBytes }?.coerceAtLeast(1L) ?: 1L
+    }
+    val maxAppBytes = remember(tunnelState.appStats) {
+        tunnelState.appStats.maxOfOrNull { it.totalBytes }?.coerceAtLeast(1L) ?: 1L
+    }
+    val waveformScalePeak = remember(rxRateSamples, txRateSamples) {
+        maxOf(rxRateSamples.maxOrNull() ?: 0L, txRateSamples.maxOrNull() ?: 0L, 64L * 1024L)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -131,13 +158,13 @@ fun EngineMonitorScreen(
             title = strings.engine.title,
             trailing = {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = if (tunnelState.capturePaused) strings.engine.captureResume else strings.engine.capturePause,
                         color = if (tunnelState.capturePaused) palette.warning else palette.accent,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -145,13 +172,27 @@ fun EngineMonitorScreen(
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                     Text(
-                        text = strings.engine.captureClear,
-                        color = palette.muted,
-                        fontSize = 13.sp,
+                        text = strings.engine.captureExport,
+                        color = palette.accent,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onClearCapturedTraffic)
+                            .clickable(onClick = onExportReport)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                    Text(
+                        text = strings.engine.captureClear,
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                drillAppPackage = null
+                                drillAppLabel = null
+                                onClearCapturedTraffic()
+                            }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }
@@ -165,14 +206,14 @@ fun EngineMonitorScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Card 1: Real Live Speedometer + Dual-Series Auto-Scaling Waveform + Session Summary
+            // Hero Speedometer + Dual-Series Real Waveform + Session / Peak / Avg Summary
             item(key = "engine-metrics") {
                 InsetGroupedCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -199,59 +240,60 @@ fun EngineMonitorScreen(
                             )
                         }
 
-                        DualThroughputWaveform(
-                            rxSamples = rxRateSamples,
-                            txSamples = txRateSamples,
-                            isActive = tunnelState.isConnected,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
-                        )
+                        ) {
+                            DualThroughputWaveform(
+                                rxSamples = rxRateSamples,
+                                txSamples = txRateSamples,
+                                scalePeak = waveformScalePeak,
+                                isActive = tunnelState.isConnected,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Text(
+                                text = formatThroughput(waveformScalePeak),
+                                color = palette.muted.copy(alpha = 0.72f),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = 2.dp)
+                            )
+                        }
 
                         InsetHairline(startIndent = 0.dp)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = strings.engine.metricTotalLabel,
-                                    color = palette.muted,
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    text = "↓ ${ClashApiTelemetryClient.formatCompactBytes(tunnelState.totalRxBytes)} · ↑ ${ClashApiTelemetryClient.formatCompactBytes(tunnelState.totalTxBytes)}",
-                                    color = palette.ink,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = strings.engine.metricPeakLabel,
-                                    color = palette.muted,
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    text = formatThroughput(tunnelState.peakRxBytesPerSec),
-                                    color = palette.success,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            SummaryStatColumn(
+                                label = strings.engine.metricTotalLabel,
+                                value = "↓ ${ClashApiTelemetryClient.formatCompactBytes(tunnelState.totalRxBytes)} · ↑ ${ClashApiTelemetryClient.formatCompactBytes(tunnelState.totalTxBytes)}",
+                                valueColor = palette.ink,
+                                alignEnd = false
+                            )
+                            SummaryStatColumn(
+                                label = strings.engine.metricPeakLabel,
+                                value = formatThroughput(tunnelState.peakRxBytesPerSec),
+                                valueColor = palette.success,
+                                alignEnd = false
+                            )
+                            SummaryStatColumn(
+                                label = strings.engine.metricAvgLabel,
+                                value = formatThroughput(tunnelState.avgRxBytesPerSec),
+                                valueColor = palette.accent,
+                                alignEnd = true
+                            )
                         }
 
                         Text(
                             text = strings.fmt(
                                 strings.engine.metricSitesCountTemplate,
-                                tunnelState.siteStats.size,
+                                tunnelState.rootSiteStats.size.takeIf { it > 0 } ?: tunnelState.siteStats.size,
                                 tunnelState.totalRequestsCaptured
                             ),
                             color = palette.muted,
@@ -261,10 +303,15 @@ fun EngineMonitorScreen(
                 }
             }
 
-            // Segmented Sub-Tab Switcher: Top Sites | Live Capture | Engines
+            // 4-Dimension Segmented Control: Overview | Sites | Apps | Capture
             item(key = "engine-subtabs") {
                 val tabs = remember(strings) {
-                    listOf(strings.engine.tabSites, strings.engine.tabCapture, strings.engine.tabEngines)
+                    listOf(
+                        strings.engine.tabOverview,
+                        strings.engine.tabSitesShort,
+                        strings.engine.tabApps,
+                        strings.engine.tabCaptureShort
+                    )
                 }
                 AppleSegmentedControl(
                     options = tabs,
@@ -276,44 +323,110 @@ fun EngineMonitorScreen(
 
             when (selectedSubTab) {
                 0 -> {
-                    item(key = "engine-top-sites") {
-                        InsetGroupedCard {
-                            if (tunnelState.siteStats.isEmpty()) {
-                                EmptyAnalyticsBox(
-                                    text = if (tunnelState.isConnected) {
-                                        strings.engine.emptySitesActive
-                                    } else {
-                                        strings.engine.emptySitesIdle
+                    // Route Split Stacked Bar
+                    item(key = "ov-route-split") {
+                        RouteSplitCard(routes = tunnelState.routeBreakdown)
+                    }
+
+                    // Protocol & Port Breakdown Card
+                    item(key = "ov-proto-split") {
+                        ProtocolSplitCard(protocols = tunnelState.protocolBreakdown)
+                    }
+
+                    // Top 5 Sites Preview
+                    if (tunnelState.rootSiteStats.isNotEmpty() || tunnelState.siteStats.isNotEmpty()) {
+                        val previewSites = (tunnelState.rootSiteStats.ifEmpty { tunnelState.siteStats }).take(5)
+                        val previewMax = previewSites.maxOfOrNull { it.totalBytes }?.coerceAtLeast(1L) ?: 1L
+                        item(key = "ov-top-sites") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeaderRow(
+                                    title = strings.engine.sectionTopSites,
+                                    trailing = {
+                                        Text(
+                                            text = strings.engine.viewAll,
+                                            color = palette.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.clickable { selectedSubTab = 1 }
+                                        )
                                     }
                                 )
-                            } else {
-                                tunnelState.siteStats.forEachIndexed { index, site ->
-                                    SiteTrafficRow(
-                                        site = site,
-                                        shareFraction = (site.totalBytes.toFloat() / maxSiteBytes.toFloat()).coerceIn(0.03f, 1f),
-                                        onClick = {
-                                            val synth = LiveConnection(
-                                                id = "site-${site.domain}",
-                                                appName = strings.fmt(strings.engine.siteReqCountTemplate, site.requestCount),
-                                                host = site.domain,
-                                                target = site.primaryRoute,
-                                                bytesLabel = ClashApiTelemetryClient.formatCompactBytes(site.totalBytes),
-                                                protocol = "TCP",
-                                                timestampMs = site.lastSeenMs,
-                                                destinationIp = site.domain,
-                                                port = "",
-                                                rule = "",
-                                                downloadBytes = site.downloadBytes,
-                                                uploadBytes = site.uploadBytes,
-                                                rxBytesPerSec = site.rxBytesPerSec,
-                                                txBytesPerSec = site.txBytesPerSec,
-                                                isActive = site.activeCount > 0,
-                                                startedAtMs = site.lastSeenMs
-                                            )
-                                            onSelectConnection(synth)
-                                        }
+                                InsetGroupedCard {
+                                    previewSites.forEachIndexed { idx, site ->
+                                        SiteTrafficRow(
+                                            site = site,
+                                            shareFraction = (site.totalBytes.toFloat() / previewMax.toFloat()).coerceIn(0.03f, 1f),
+                                            onClick = { onSelectConnection(site.toSyntheticConnection(strings.fmt(strings.engine.siteReqCountTemplate, site.requestCount))) }
+                                        )
+                                        if (idx < previewSites.lastIndex) InsetHairline(startIndent = 16.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Top 5 Apps Preview
+                    if (tunnelState.appStats.isNotEmpty()) {
+                        val previewApps = tunnelState.appStats.take(5)
+                        val previewAppMax = previewApps.maxOfOrNull { it.totalBytes }?.coerceAtLeast(1L) ?: 1L
+                        item(key = "ov-top-apps") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeaderRow(
+                                    title = strings.engine.sectionTopApps,
+                                    trailing = {
+                                        Text(
+                                            text = strings.engine.viewAll,
+                                            color = palette.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.clickable { selectedSubTab = 2 }
+                                        )
+                                    }
+                                )
+                                InsetGroupedCard {
+                                    previewApps.forEachIndexed { idx, app ->
+                                        AppTrafficRow(
+                                            app = app,
+                                            shareFraction = (app.totalBytes.toFloat() / previewAppMax.toFloat()).coerceIn(0.03f, 1f),
+                                            onClick = {
+                                                drillAppPackage = app.packageName
+                                                drillAppLabel = app.appName
+                                                selectedSubTab = 3
+                                            }
+                                        )
+                                        if (idx < previewApps.lastIndex) InsetHairline(startIndent = 16.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact Engine Status Card
+                    item(key = "ov-engine-pool") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionHeaderRow(
+                                title = strings.engine.sectionPool,
+                                trailing = {
+                                    Text(
+                                        text = strings.engine.poolTrailing,
+                                        color = palette.muted,
+                                        fontSize = 12.sp
                                     )
-                                    if (index < tunnelState.siteStats.lastIndex) {
+                                }
+                            )
+                            InsetGroupedCard {
+                                snapshot.engines.forEachIndexed { index, engine ->
+                                    val isRunning = engine.id in activeEngineIds
+                                    val binaryReady = remember(engine.id) {
+                                        engineManager.isEngineBinaryAvailable(engine.id)
+                                    }
+                                    EnginePoolRow(
+                                        engine = engine,
+                                        isRunning = isRunning,
+                                        binaryReady = binaryReady,
+                                        realCoreMemoryMb = if (engine.id == "core-singbox") coreMemMb else null
+                                    )
+                                    if (index < snapshot.engines.lastIndex) {
                                         InsetHairline(startIndent = 16.dp)
                                     }
                                 }
@@ -323,6 +436,81 @@ fun EngineMonitorScreen(
                 }
 
                 1 -> {
+                    item(key = "sites-group-toggle") {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterPill(
+                                label = strings.engine.groupByRootSite,
+                                selected = groupByRootDomain,
+                                onClick = { groupByRootDomain = true }
+                            )
+                            FilterPill(
+                                label = strings.engine.groupByExactHost,
+                                selected = !groupByRootDomain,
+                                onClick = { groupByRootDomain = false }
+                            )
+                        }
+                    }
+                    item(key = "engine-top-sites") {
+                        InsetGroupedCard {
+                            if (displayedSites.isEmpty()) {
+                                EmptyAnalyticsBox(
+                                    text = if (tunnelState.isConnected) {
+                                        strings.engine.emptySitesActive
+                                    } else {
+                                        strings.engine.emptySitesIdle
+                                    }
+                                )
+                            } else {
+                                displayedSites.forEachIndexed { index, site ->
+                                    SiteTrafficRow(
+                                        site = site,
+                                        shareFraction = (site.totalBytes.toFloat() / maxSiteBytes.toFloat()).coerceIn(0.03f, 1f),
+                                        onClick = { onSelectConnection(site.toSyntheticConnection(strings.fmt(strings.engine.siteReqCountTemplate, site.requestCount))) }
+                                    )
+                                    if (index < displayedSites.lastIndex) {
+                                        InsetHairline(startIndent = 16.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    item(key = "engine-top-apps") {
+                        InsetGroupedCard {
+                            if (tunnelState.appStats.isEmpty()) {
+                                EmptyAnalyticsBox(
+                                    text = if (tunnelState.isConnected) {
+                                        strings.engine.emptyAppsActive
+                                    } else {
+                                        strings.engine.emptyAppsIdle
+                                    }
+                                )
+                            } else {
+                                tunnelState.appStats.forEachIndexed { index, app ->
+                                    AppTrafficRow(
+                                        app = app,
+                                        shareFraction = (app.totalBytes.toFloat() / maxAppBytes.toFloat()).coerceIn(0.03f, 1f),
+                                        onClick = {
+                                            drillAppPackage = app.packageName
+                                            drillAppLabel = app.appName
+                                            selectedSubTab = 3
+                                        }
+                                    )
+                                    if (index < tunnelState.appStats.lastIndex) {
+                                        InsetHairline(startIndent = 16.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
                     item(key = "engine-capture-controls") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(
@@ -363,27 +551,37 @@ fun EngineMonitorScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                if (!drillAppPackage.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = palette.warning.copy(alpha = if (palette.isDark) 0.24f else 0.16f),
+                                        modifier = Modifier.clickable {
+                                            drillAppPackage = null
+                                            drillAppLabel = null
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "${strings.fmt(strings.engine.activeFilterTemplate, drillAppLabel ?: drillAppPackage.orEmpty())} ×",
+                                            color = palette.warning,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
                                 val options = listOf(
                                     CaptureFilter.ALL to strings.engine.filterAll,
                                     CaptureFilter.LIVE to strings.engine.filterActive,
                                     CaptureFilter.PROXY to strings.engine.filterProxy,
-                                    CaptureFilter.DIRECT to strings.engine.filterDirect
+                                    CaptureFilter.DIRECT to strings.engine.filterDirect,
+                                    CaptureFilter.REJECT to strings.engine.filterReject
                                 )
                                 options.forEach { (filter, label) ->
-                                    val active = captureFilter == filter
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (active) palette.accent else palette.card,
-                                        modifier = Modifier.clickable { captureFilter = filter }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (active) palette.onAccent else palette.ink,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        )
-                                    }
+                                    FilterPill(
+                                        label = label,
+                                        selected = captureFilter == filter,
+                                        onClick = { captureFilter = filter }
+                                    )
                                 }
                             }
                         }
@@ -413,38 +611,224 @@ fun EngineMonitorScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                else -> {
-                    item(key = "engine-pool") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionHeaderRow(
-                                title = strings.engine.sectionPool,
-                                trailing = {
-                                    Text(
-                                        text = strings.engine.poolTrailing,
-                                        color = palette.muted,
-                                        fontSize = 12.sp
-                                    )
-                                }
+@Composable
+private fun FilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) palette.accent else palette.card,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) palette.onAccent else palette.ink,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun SummaryStatColumn(
+    label: String,
+    value: String,
+    valueColor: Color,
+    alignEnd: Boolean
+) {
+    val palette = LocalSereinPalette.current
+    Column(
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(text = label, color = palette.muted, fontSize = 11.sp)
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun RouteSplitCard(routes: List<RouteBreakdownStat>) {
+    val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    val totalBytes = routes.sumOf { it.totalBytes }.coerceAtLeast(1L)
+    val items = remember(routes, palette) {
+        val byKey = routes.associateBy { it.route }
+        listOf(
+            Triple("PROXY", palette.accent, byKey["PROXY"]),
+            Triple("DIRECT", palette.success, byKey["DIRECT"]),
+            Triple("REJECT", palette.error, byKey["REJECT"])
+        )
+    }
+
+    InsetGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = strings.engine.sectionRouteSplit,
+                color = palette.ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            // Segmented horizontal stacked bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.hairline.copy(alpha = 0.45f))
+            ) {
+                items.forEach { (_, color, stat) ->
+                    val fraction = if (stat != null && stat.totalBytes > 0L) {
+                        stat.totalBytes.toFloat() / totalBytes.toFloat()
+                    } else 0f
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(fraction.coerceAtLeast(0.02f))
+                                .height(8.dp)
+                                .background(color)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                items.forEach { (key, color, stat) ->
+                    val label = when (key) {
+                        "DIRECT" -> strings.engine.routeDirectLabel
+                        "REJECT" -> strings.engine.routeRejectLabel
+                        else -> strings.engine.routeProxyLabel
+                    }
+                    val bytes = stat?.totalBytes ?: 0L
+                    val pct = if (routes.isEmpty()) 0 else ((bytes * 100L) / totalBytes).toInt()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
                             )
-                            InsetGroupedCard {
-                                snapshot.engines.forEachIndexed { index, engine ->
-                                    val isRunning = engine.id in activeEngineIds
-                                    val binaryReady = remember(engine.id) {
-                                        engineManager.isEngineBinaryAvailable(engine.id)
-                                    }
-                                    EnginePoolRow(
-                                        engine = engine,
-                                        isRunning = isRunning,
-                                        binaryReady = binaryReady,
-                                        realCoreMemoryMb = if (engine.id == "core-singbox") coreMemMb else null
-                                    )
-                                    if (index < snapshot.engines.lastIndex) {
-                                        InsetHairline(startIndent = 16.dp)
-                                    }
-                                }
-                            }
+                            Text(text = "$label · $pct%", color = palette.muted, fontSize = 11.sp)
                         }
+                        Text(
+                            text = ClashApiTelemetryClient.formatCompactBytes(bytes),
+                            color = palette.ink,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtocolSplitCard(protocols: List<ProtocolBreakdownStat>) {
+    val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    val colors = remember(palette) {
+        listOf(
+            palette.accent,
+            palette.success,
+            Color(0xFF8B5CF6),
+            Color(0xFFF59E0B),
+            palette.muted
+        )
+    }
+    val totalBytes = protocols.sumOf { it.totalBytes }.coerceAtLeast(1L)
+
+    InsetGroupedCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = strings.engine.sectionProtocolSplit,
+                color = palette.ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.hairline.copy(alpha = 0.45f))
+            ) {
+                protocols.take(5).forEachIndexed { idx, stat ->
+                    val fraction = stat.totalBytes.toFloat() / totalBytes.toFloat()
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(fraction.coerceAtLeast(0.02f))
+                                .height(6.dp)
+                                .background(colors[idx % colors.size])
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                protocols.take(5).forEachIndexed { idx, stat ->
+                    val color = colors[idx % colors.size]
+                    val pct = ((stat.totalBytes * 100L) / totalBytes).toInt()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                        )
+                        Text(
+                            text = "${stat.label} $pct% (${ClashApiTelemetryClient.formatCompactBytes(stat.totalBytes)})",
+                            color = palette.muted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
                     }
                 }
             }
@@ -461,11 +845,7 @@ private fun EmptyAnalyticsBox(text: String) {
             .padding(horizontal = 20.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            color = palette.muted,
-            fontSize = 13.sp
-        )
+        Text(text = text, color = palette.muted, fontSize = 13.sp)
     }
 }
 
@@ -491,11 +871,7 @@ private fun MetricCell(
                     .clip(CircleShape)
                     .background(dotColor)
             )
-            Text(
-                text = label,
-                color = palette.muted,
-                fontSize = 11.sp
-            )
+            Text(text = label, color = palette.muted, fontSize = 11.sp)
         }
         Text(
             text = value,
@@ -513,6 +889,7 @@ private fun MetricCell(
 private fun DualThroughputWaveform(
     rxSamples: List<Long>,
     txSamples: List<Long>,
+    scalePeak: Long,
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -525,15 +902,11 @@ private fun DualThroughputWaveform(
         val count = maxOf(rxSamples.size, txSamples.size, 2)
         val rxPts = if (rxSamples.size >= 2) rxSamples else listOf(0L, 0L)
         val txPts = if (txSamples.size >= 2) txSamples else listOf(0L, 0L)
-        val peak = maxOf(
-            rxPts.maxOrNull() ?: 0L,
-            txPts.maxOrNull() ?: 0L,
-            64L * 1024L
-        ).toFloat()
+        val peak = scalePeak.coerceAtLeast(1L).toFloat()
 
         val stepX = size.width / (count - 1).coerceAtLeast(1)
         val baseline = size.height - 3.dp.toPx()
-        val usableH = (size.height - 8.dp.toPx()).coerceAtLeast(4f)
+        val usableH = (size.height - 10.dp.toPx()).coerceAtLeast(4f)
 
         fun buildLinePath(pts: List<Long>, closeFill: Boolean): Path {
             val path = Path()
@@ -581,21 +954,13 @@ private fun DualThroughputWaveform(
         drawPath(
             path = buildLinePath(txPts, closeFill = false),
             color = txColor,
-            style = Stroke(
-                width = 1.4.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
         drawPath(
             path = buildLinePath(rxPts, closeFill = false),
             color = rxColor,
-            style = Stroke(
-                width = 1.9.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }
@@ -653,7 +1018,6 @@ private fun SiteTrafficRow(
             )
         }
 
-        // Sleek 3dp proportional traffic share bar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -712,6 +1076,119 @@ private fun SiteTrafficRow(
 }
 
 @Composable
+private fun AppTrafficRow(
+    app: AppTrafficStat,
+    shareFraction: Float,
+    onClick: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    val strings = LocalSereinStrings.current
+    val isLive = app.activeCount > 0 && (app.rxBytesPerSec > 0L || app.txBytesPerSec > 0L)
+    val initial = app.appName.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initial,
+                    color = palette.accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.appName,
+                    color = palette.ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = app.packageName,
+                    color = palette.muted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = ClashApiTelemetryClient.formatCompactBytes(app.totalBytes),
+                color = palette.ink,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            AppleChevron(size = 13.dp)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.hairline.copy(alpha = 0.45f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(shareFraction)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.accent.copy(alpha = 0.85f))
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = app.topDomains.take(2).joinToString(" · ").ifBlank { strings.engine.appTopDomainsEmpty },
+                color = palette.muted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            Text(
+                text = if (isLive) {
+                    "↓ ${formatThroughput(app.rxBytesPerSec)}"
+                } else {
+                    "${strings.fmt(strings.engine.siteReqCountTemplate, app.requestCount)} · ${formatThroughput(app.peakRxBytesPerSec)}"
+                },
+                color = if (isLive) palette.success else palette.muted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+@Composable
 private fun EnginePoolRow(
     engine: EngineDescriptor,
     isRunning: Boolean,
@@ -748,7 +1225,7 @@ private fun EnginePoolRow(
             Text(
                 text = strings.models.engineName(engine),
                 color = palette.ink,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -761,7 +1238,7 @@ private fun EnginePoolRow(
                     }
                 },
                 color = palette.muted,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -804,15 +1281,35 @@ private fun LiveConnectionRow(
                 .padding(end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = connection.host,
-                color = palette.ink,
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (connection.packageName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = palette.accent.copy(alpha = if (palette.isDark) 0.2f else 0.12f)
+                    ) {
+                        Text(
+                            text = connection.appName,
+                            color = palette.accent,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = connection.host,
+                    color = palette.ink,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             val metaText = buildString {
                 append(connection.protocol)
                 if (connection.destinationIp.isNotBlank() && !connection.host.startsWith(connection.destinationIp)) {
@@ -829,7 +1326,7 @@ private fun LiveConnectionRow(
             Text(
                 text = metaText,
                 color = palette.muted,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -845,12 +1342,11 @@ private fun LiveConnectionRow(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium
             )
-            val liveOrState = if (connection.isActive && connection.rxBytesPerSec > 0L) {
-                "↓ ${formatThroughput(connection.rxBytesPerSec)}"
-            } else if (connection.isActive) {
-                strings.engine.flowLiveBadge
-            } else {
-                strings.engine.flowClosedBadge
+            val liveOrState = when {
+                connection.isActive && connection.rxBytesPerSec > 0L -> "↓ ${formatThroughput(connection.rxBytesPerSec)}"
+                connection.isActive -> strings.engine.flowLiveBadge
+                connection.durationMs > 0L -> formatDuration(connection.durationMs)
+                else -> strings.engine.flowClosedBadge
             }
             Text(
                 text = liveOrState,
@@ -861,6 +1357,38 @@ private fun LiveConnectionRow(
         }
         Spacer(modifier = Modifier.width(6.dp))
         AppleChevron(size = 13.dp)
+    }
+}
+
+private fun SiteTrafficStat.toSyntheticConnection(reqLabel: String): LiveConnection = LiveConnection(
+    id = "site-$domain",
+    appName = reqLabel,
+    host = domain,
+    target = primaryRoute,
+    bytesLabel = ClashApiTelemetryClient.formatCompactBytes(totalBytes),
+    protocol = "TCP",
+    timestampMs = lastSeenMs,
+    destinationIp = domain,
+    port = "",
+    rule = "",
+    downloadBytes = downloadBytes,
+    uploadBytes = uploadBytes,
+    rxBytesPerSec = rxBytesPerSec,
+    txBytesPerSec = txBytesPerSec,
+    isActive = activeCount > 0,
+    startedAtMs = lastSeenMs
+)
+
+private fun formatDuration(durationMs: Long): String {
+    val sec = durationMs / 1000.0
+    return when {
+        sec < 1.0 -> "${durationMs}ms"
+        sec < 60.0 -> String.format(Locale.US, "%.1fs", sec)
+        else -> {
+            val mins = (durationMs / 60_000L)
+            val remSec = (durationMs % 60_000L) / 1000L
+            "${mins}m${remSec}s"
+        }
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import eu.w0x7ce.serein.MainActivity
 import eu.w0x7ce.serein.R
 import eu.w0x7ce.serein.SereinApp
+import eu.w0x7ce.serein.core.AndroidAppAttributionResolver
 import eu.w0x7ce.serein.core.ClashApiTelemetryClient
 import eu.w0x7ce.serein.core.SingBoxConfigCompiler
 import eu.w0x7ce.serein.i18n.SereinStringPackRegistry
@@ -48,6 +49,7 @@ import java.util.Locale
 class SereinVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appAttributionResolver by lazy { AndroidAppAttributionResolver(this) }
     private var tunInterface: ParcelFileDescriptor? = null
     private var telemetryJob: Job? = null
 
@@ -252,7 +254,8 @@ class SereinVpnService : VpnService() {
                                     socksPort = exposedPort,
                                     mtu = TUN_MTU,
                                     ipv4Cidr = "$TUN_IPV4_ADDRESS/$TUN_IPV4_PREFIX",
-                                    ipv6Cidr = if (ipv6Enabled) "$TUN_IPV6_ADDRESS/$TUN_IPV6_PREFIX" else null
+                                    ipv6Cidr = if (ipv6Enabled) "$TUN_IPV6_ADDRESS/$TUN_IPV6_PREFIX" else null,
+                                    metaPort = TUN_META_PORT
                                 )
                                 if (bridged) {
                                     tunInterface = pfd
@@ -372,16 +375,25 @@ class SereinVpnService : VpnService() {
 
                 if (snap != null) {
                     val captureEnabled = !TunnelStateBus.state.value.capturePaused
+                    val flowTuples = if (captureEnabled && tunInterface != null) {
+                        appAttributionResolver.fetchTunFlowMap(TUN_META_PORT)
+                    } else {
+                        emptyMap()
+                    }
                     val summary = TunnelStateBus.analyticsTracker.ingest(
                         snapshot = snap,
                         nowMs = nowMs,
-                        captureEnabled = captureEnabled
+                        captureEnabled = captureEnabled,
+                        appOwnerLookup = { conn ->
+                            flowTuples[conn.sourcePort]?.let { appAttributionResolver.resolveOwner(it) }
+                        }
                     )
 
                     TunnelStateBus.update {
                         it.copy(
                             rxBytesPerSec = summary.rxBytesPerSec,
                             txBytesPerSec = summary.txBytesPerSec,
+                            avgRxBytesPerSec = summary.avgRxBytesPerSec,
                             totalRxBytes = summary.totalRxBytes,
                             totalTxBytes = summary.totalTxBytes,
                             peakRxBytesPerSec = summary.peakRxBytesPerSec,
@@ -390,6 +402,10 @@ class SereinVpnService : VpnService() {
                             activeConnections = summary.activeConnections,
                             capturedFlows = summary.capturedFlows,
                             siteStats = summary.siteStats,
+                            rootSiteStats = summary.rootSiteStats,
+                            appStats = summary.appStats,
+                            routeBreakdown = summary.routeBreakdown,
+                            protocolBreakdown = summary.protocolBreakdown,
                             totalRequestsCaptured = summary.totalRequestsCaptured
                         )
                     }
@@ -542,6 +558,7 @@ class SereinVpnService : VpnService() {
         const val TUN_IPV6_PREFIX = 126
         const val FAKE_IP_DNS = "172.19.0.2"
         const val FALLBACK_PUBLIC_DNS = "1.1.1.1"
+        const val TUN_META_PORT = 9100
 
         const val ACTION_START = "eu.w0x7ce.serein.action.VPN_START"
         const val ACTION_STOP = "eu.w0x7ce.serein.action.VPN_STOP"

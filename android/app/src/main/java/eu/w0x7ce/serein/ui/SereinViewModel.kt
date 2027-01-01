@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import eu.w0x7ce.serein.SereinApp
 import eu.w0x7ce.serein.core.ProcessEngineManager
+import eu.w0x7ce.serein.core.TrafficAnalyticsTracker
 import eu.w0x7ce.serein.data.SereinRepository
 import eu.w0x7ce.serein.data.SubscriptionFetcher
 import eu.w0x7ce.serein.data.UriNodeParser
@@ -153,6 +154,24 @@ class SereinViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearCapturedTraffic() {
         TunnelStateBus.clearCapturedTraffic()
+    }
+
+    fun exportTrafficReportToClipboard() {
+        val state = tunnelState.value
+        val report = TrafficAnalyticsTracker.exportReportJson(
+            nodeName = state.activeNodeName,
+            totalRxBytes = state.totalRxBytes,
+            totalTxBytes = state.totalTxBytes,
+            peakRxBytesPerSec = state.peakRxBytesPerSec,
+            avgRxBytesPerSec = state.avgRxBytesPerSec,
+            routeBreakdown = state.routeBreakdown,
+            protocolBreakdown = state.protocolBreakdown,
+            rootSites = state.rootSiteStats,
+            apps = state.appStats,
+            flows = state.capturedFlows
+        )
+        copyToClipboard("Serein Traffic Report", report)
+        showToast(currentStrings().toasts.trafficReportCopied)
     }
 
     // region Navigation & Overlays
