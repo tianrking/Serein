@@ -1,0 +1,755 @@
+package eu.w0x7ce.serein.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Strips leading Unicode regional-indicator flag emojis so UI renders crisp CircularFlagIcon
+ * without any emoji clutter.
+ */
+fun stripFlagEmojis(raw: String): String {
+    val sb = StringBuilder()
+    var i = 0
+    while (i < raw.length) {
+        val cp = raw.codePointAt(i)
+        val charCount = Character.charCount(cp)
+        val isRegionalIndicator = cp in 0x1F1E6..0x1F1FF
+        val isMiscSymbol = cp in 0x1F300..0x1FAFF || cp == 0xFE0F || cp == 0x200D
+        if (!isRegionalIndicator && !isMiscSymbol) {
+            sb.appendCodePoint(cp)
+        }
+        i += charCount
+    }
+    return sb.toString().trim().ifEmpty { raw.trim() }
+}
+
+/**
+ * Crisp Compose Canvas circular vector flags for JP, US, HK, SG, UK/GB, DE, KR, TW, NL, CA
+ * with clean monogram disk fallback for other codes, framed with a delicate 0.5.dp ring.
+ */
+@Composable
+fun CircularFlagIcon(
+    countryCode: String,
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    val normalized = remember(countryCode) {
+        when (val c = countryCode.trim().uppercase()) {
+            "UK" -> "GB"
+            else -> c.take(2).ifEmpty { "UN" }
+        }
+    }
+    val supported = normalized in setOf("JP", "US", "HK", "SG", "GB", "DE", "KR", "TW", "NL", "CA")
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (supported) Color.White else palette.secondary),
+        contentAlignment = Alignment.Center
+    ) {
+        if (supported) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                when (normalized) {
+                    "JP" -> drawFlagJP()
+                    "US" -> drawFlagUS()
+                    "HK" -> drawFlagHK()
+                    "SG" -> drawFlagSG()
+                    "GB" -> drawFlagGB()
+                    "DE" -> drawFlagDE()
+                    "KR" -> drawFlagKR()
+                    "TW" -> drawFlagTW()
+                    "NL" -> drawFlagNL()
+                    "CA" -> drawFlagCA()
+                }
+            }
+        } else {
+            Text(
+                text = normalized,
+                color = palette.muted,
+                fontSize = (size.value * 0.34f).sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
+        }
+
+        // Delicate 0.5.dp outer ring
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(
+                    width = 0.5.dp,
+                    color = if (palette.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f),
+                    shape = CircleShape
+                )
+        )
+    }
+}
+
+private fun DrawScope.drawFlagJP() {
+    drawRect(Color(0xFFFFFFFF))
+    drawCircle(
+        color = Color(0xFFBC002D),
+        radius = size.minDimension * 0.28f,
+        center = center
+    )
+}
+
+private fun DrawScope.drawFlagUS() {
+    val stripeHeight = size.height / 13f
+    for (i in 0 until 13) {
+        drawRect(
+            color = if (i % 2 == 0) Color(0xFFB22234) else Color(0xFFFFFFFF),
+            topLeft = Offset(0f, i * stripeHeight),
+            size = Size(size.width, stripeHeight + 0.5f)
+        )
+    }
+    val cantonW = size.width * 0.52f
+    val cantonH = stripeHeight * 7f
+    drawRect(
+        color = Color(0xFF3C3B6E),
+        topLeft = Offset.Zero,
+        size = Size(cantonW, cantonH)
+    )
+    // Subtle crisp star dots
+    val starColor = Color.White.copy(alpha = 0.92f)
+    val dotR = size.minDimension * 0.025f
+    for (row in 0 until 4) {
+        for (col in 0 until 4) {
+            val x = cantonW * (0.18f + col * 0.21f)
+            val y = cantonH * (0.20f + row * 0.20f)
+            drawCircle(starColor, radius = dotR, center = Offset(x, y))
+        }
+    }
+}
+
+private fun DrawScope.drawFlagHK() {
+    drawRect(Color(0xFFDE2910))
+    val r = size.minDimension * 0.22f
+    val petalR = size.minDimension * 0.105f
+    for (i in 0 until 5) {
+        val angle = (i * 72.0 - 90.0) * PI / 180.0
+        val px = center.x + (r * 0.72f * cos(angle)).toFloat()
+        val py = center.y + (r * 0.72f * sin(angle)).toFloat()
+        drawCircle(
+            color = Color.White,
+            radius = petalR,
+            center = Offset(px, py)
+        )
+        drawCircle(
+            color = Color(0xFFDE2910),
+            radius = petalR * 0.22f,
+            center = Offset(px, py)
+        )
+    }
+    drawCircle(
+        color = Color(0xFFDE2910),
+        radius = size.minDimension * 0.045f,
+        center = center
+    )
+}
+
+private fun DrawScope.drawFlagSG() {
+    drawRect(Color(0xFFEF3340), topLeft = Offset.Zero, size = Size(size.width, size.height * 0.5f))
+    drawRect(Color(0xFFFFFFFF), topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height * 0.5f))
+    val crescentCenter = Offset(size.width * 0.34f, size.height * 0.27f)
+    val crescentR = size.minDimension * 0.14f
+    drawCircle(Color.White, radius = crescentR, center = crescentCenter)
+    drawCircle(Color(0xFFEF3340), radius = crescentR * 0.85f, center = Offset(crescentCenter.x + crescentR * 0.38f, crescentCenter.y))
+    val starRingCenter = Offset(size.width * 0.50f, size.height * 0.27f)
+    val ringR = size.minDimension * 0.08f
+    val dotR = size.minDimension * 0.022f
+    for (i in 0 until 5) {
+        val angle = (i * 72.0 - 90.0) * PI / 180.0
+        drawCircle(
+            color = Color.White,
+            radius = dotR,
+            center = Offset(
+                starRingCenter.x + (ringR * cos(angle)).toFloat(),
+                starRingCenter.y + (ringR * sin(angle)).toFloat()
+            )
+        )
+    }
+}
+
+private fun DrawScope.drawFlagGB() {
+    drawRect(Color(0xFF012169))
+    val diagWhite = size.minDimension * 0.16f
+    val diagRed = size.minDimension * 0.07f
+    drawLine(Color.White, Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = diagWhite)
+    drawLine(Color.White, Offset(size.width, 0f), Offset(0f, size.height), strokeWidth = diagWhite)
+    drawLine(Color(0xFFC8102E), Offset(0f, 0f), Offset(size.width, size.height), strokeWidth = diagRed)
+    drawLine(Color(0xFFC8102E), Offset(size.width, 0f), Offset(0f, size.height), strokeWidth = diagRed)
+    val crossWhite = size.minDimension * 0.28f
+    val crossRed = size.minDimension * 0.16f
+    drawLine(Color.White, Offset(center.x, 0f), Offset(center.x, size.height), strokeWidth = crossWhite)
+    drawLine(Color.White, Offset(0f, center.y), Offset(size.width, center.y), strokeWidth = crossWhite)
+    drawLine(Color(0xFFC8102E), Offset(center.x, 0f), Offset(center.x, size.height), strokeWidth = crossRed)
+    drawLine(Color(0xFFC8102E), Offset(0f, center.y), Offset(size.width, center.y), strokeWidth = crossRed)
+}
+
+private fun DrawScope.drawFlagDE() {
+    val h = size.height / 3f
+    drawRect(Color(0xFF151515), topLeft = Offset(0f, 0f), size = Size(size.width, h + 0.5f))
+    drawRect(Color(0xFFDD0000), topLeft = Offset(0f, h), size = Size(size.width, h + 0.5f))
+    drawRect(Color(0xFFFFCE00), topLeft = Offset(0f, h * 2f), size = Size(size.width, h + 0.5f))
+}
+
+private fun DrawScope.drawFlagKR() {
+    drawRect(Color(0xFFFFFFFF))
+    val r = size.minDimension * 0.24f
+    // Upper red, lower blue Taegeuk
+    drawArc(
+        color = Color(0xFFCD2E3A),
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = true,
+        topLeft = Offset(center.x - r, center.y - r),
+        size = Size(r * 2, r * 2)
+    )
+    drawArc(
+        color = Color(0xFF0047A0),
+        startAngle = 0f,
+        sweepAngle = 180f,
+        useCenter = true,
+        topLeft = Offset(center.x - r, center.y - r),
+        size = Size(r * 2, r * 2)
+    )
+    drawCircle(Color(0xFFCD2E3A), radius = r * 0.5f, center = Offset(center.x - r * 0.5f, center.y))
+    drawCircle(Color(0xFF0047A0), radius = r * 0.5f, center = Offset(center.x + r * 0.5f, center.y))
+
+    // 4 subtle corner trigram marks
+    val barColor = Color(0xFF1D1D1F)
+    val barStroke = size.minDimension * 0.042f
+    val d = size.minDimension * 0.30f
+    val len = size.minDimension * 0.08f
+    drawLine(barColor, Offset(center.x - d - len, center.y - d + len), Offset(center.x - d + len, center.y - d - len), barStroke, StrokeCap.Round)
+    drawLine(barColor, Offset(center.x + d - len, center.y - d - len), Offset(center.x + d + len, center.y - d + len), barStroke, StrokeCap.Round)
+    drawLine(barColor, Offset(center.x - d - len, center.y + d - len), Offset(center.x - d + len, center.y + d + len), barStroke, StrokeCap.Round)
+    drawLine(barColor, Offset(center.x + d - len, center.y + d + len), Offset(center.x + d + len, center.y + d - len), barStroke, StrokeCap.Round)
+}
+
+private fun DrawScope.drawFlagTW() {
+    drawRect(Color(0xFFFE0000))
+    val cantonW = size.width * 0.54f
+    val cantonH = size.height * 0.54f
+    drawRect(Color(0xFF000095), topLeft = Offset.Zero, size = Size(cantonW, cantonH))
+    val sunCenter = Offset(cantonW * 0.56f, cantonH * 0.56f)
+    val outerR = size.minDimension * 0.14f
+    val innerR = size.minDimension * 0.08f
+    for (i in 0 until 12) {
+        val angle = (i * 30.0) * PI / 180.0
+        drawLine(
+            color = Color.White,
+            start = sunCenter,
+            end = Offset(
+                sunCenter.x + (outerR * cos(angle)).toFloat(),
+                sunCenter.y + (outerR * sin(angle)).toFloat()
+            ),
+            strokeWidth = size.minDimension * 0.028f,
+            cap = StrokeCap.Round
+        )
+    }
+    drawCircle(Color(0xFF000095), radius = innerR * 1.15f, center = sunCenter)
+    drawCircle(Color.White, radius = innerR * 0.85f, center = sunCenter)
+}
+
+private fun DrawScope.drawFlagNL() {
+    val h = size.height / 3f
+    drawRect(Color(0xFFAE1C28), topLeft = Offset(0f, 0f), size = Size(size.width, h + 0.5f))
+    drawRect(Color(0xFFFFFFFF), topLeft = Offset(0f, h), size = Size(size.width, h + 0.5f))
+    drawRect(Color(0xFF21468B), topLeft = Offset(0f, h * 2f), size = Size(size.width, h + 0.5f))
+}
+
+private fun DrawScope.drawFlagCA() {
+    val w = size.width
+    drawRect(Color(0xFFD80621), topLeft = Offset.Zero, size = Size(w * 0.27f, size.height))
+    drawRect(Color(0xFFFFFFFF), topLeft = Offset(w * 0.27f, 0f), size = Size(w * 0.46f, size.height))
+    drawRect(Color(0xFFD80621), topLeft = Offset(w * 0.73f, 0f), size = Size(w * 0.27f, size.height))
+    // Stylized minimal maple diamond/leaf
+    val path = Path().apply {
+        val r = size.minDimension * 0.17f
+        moveTo(center.x, center.y - r)
+        lineTo(center.x + r * 0.35f, center.y - r * 0.2f)
+        lineTo(center.x + r * 0.95f, center.y - r * 0.15f)
+        lineTo(center.x + r * 0.5f, center.y + r * 0.35f)
+        lineTo(center.x + r * 0.12f, center.y + r * 0.35f)
+        lineTo(center.x + r * 0.12f, center.y + r * 0.9f)
+        lineTo(center.x - r * 0.12f, center.y + r * 0.9f)
+        lineTo(center.x - r * 0.12f, center.y + r * 0.35f)
+        lineTo(center.x - r * 0.5f, center.y + r * 0.35f)
+        lineTo(center.x - r * 0.95f, center.y - r * 0.15f)
+        lineTo(center.x - r * 0.35f, center.y - r * 0.2f)
+        close()
+    }
+    drawPath(path, Color(0xFFD80621))
+}
+
+/**
+ * Precision animated Apple-style tactile capsule toggle switch.
+ */
+@Composable
+fun AppleToggleSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    small: Boolean = false,
+    enabled: Boolean = true,
+    useSuccessTrack: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    val trackW = if (small) 44.dp else 52.dp
+    val trackH = if (small) 26.dp else 31.dp
+    val thumbSize = if (small) 22.dp else 27.dp
+    val pad = 2.dp
+    val travel = trackW - thumbSize - pad * 2
+
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) {
+            if (useSuccessTrack) palette.success else palette.accent
+        } else {
+            palette.secondary
+        },
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "swTrack"
+    )
+
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) travel else 0.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "swThumb"
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .size(width = trackW, height = trackH)
+            .clip(CircleShape)
+            .background(trackColor)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch
+            ) { onCheckedChange(!checked) }
+            .padding(pad),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(thumbSize)
+                .shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.28f)
+                )
+                .clip(CircleShape)
+                .background(Color.White)
+                .border(0.5.dp, Color.Black.copy(alpha = 0.06f), CircleShape)
+        )
+    }
+}
+
+/**
+ * Serene Apple porcelain Inset Grouped Card with 0.5.dp hairline border and subtle elevation.
+ */
+@Composable
+fun InsetGroupedCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    val shape = RoundedCornerShape(cornerRadius)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (palette.isDark) 0.dp else 4.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.05f),
+                spotColor = Color.Black.copy(alpha = 0.07f)
+            ),
+        shape = shape,
+        color = palette.card,
+        border = BorderStroke(0.5.dp, palette.cardBorder)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+/**
+ * Signature 0.5.dp Apple inset hairline divider.
+ */
+@Composable
+fun InsetHairline(
+    startIndent: Dp = 16.dp,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = startIndent)
+            .height(0.5.dp)
+            .background(palette.hairline.copy(alpha = 0.85f))
+    )
+}
+
+/**
+ * Quiet 2-way or 3-way Apple recessed segmented control.
+ */
+@Composable
+fun AppleSegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSereinPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.secondary)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (selected) palette.card else Color.Transparent,
+                animationSpec = tween(180),
+                label = "segBg"
+            )
+            val fg by animateColorAsState(
+                targetValue = if (selected) palette.ink else palette.muted,
+                animationSpec = tween(180),
+                label = "segFg"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .then(
+                        if (selected && !palette.isDark) {
+                            Modifier.shadow(1.5.dp, RoundedCornerShape(10.dp), spotColor = Color.Black.copy(alpha = 0.10f))
+                        } else Modifier
+                    )
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = fg,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Section label above an InsetGroupedCard.
+ */
+@Composable
+fun SectionHeaderRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val palette = LocalSereinPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = palette.muted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
+
+/**
+ * Apple-style translucent top bar for full-screen Push Subpages.
+ */
+@Composable
+fun PushSubpageTopBar(
+    title: String,
+    cancelLabel: String = "取消",
+    doneLabel: String? = "保存",
+    doneEnabled: Boolean = true,
+    onCancel: () -> Unit,
+    onDone: (() -> Unit)? = null
+) {
+    val palette = LocalSereinPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.card.copy(alpha = 0.94f))
+            .statusBarsPadding()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .padding(horizontal = 18.dp)
+        ) {
+            Text(
+                text = cancelLabel,
+                color = palette.muted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Normal,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCancel
+                    )
+                    .padding(vertical = 8.dp)
+            )
+
+            Text(
+                text = title,
+                color = palette.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 72.dp)
+            )
+
+            if (doneLabel != null && onDone != null) {
+                Text(
+                    text = doneLabel,
+                    color = if (doneEnabled) palette.accent else palette.muted.copy(alpha = 0.45f),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clickable(
+                            enabled = doneEnabled,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDone
+                        )
+                        .padding(vertical = 8.dp)
+                )
+            }
+        }
+        InsetHairline(startIndent = 0.dp)
+    }
+}
+
+/**
+ * Clean Apple-style Google Play VpnService Prominent Disclosure modal.
+ */
+@Composable
+fun VpnConsentDisclosureDialog(
+    onDismiss: () -> Unit,
+    onAccept: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = palette.card,
+            border = BorderStroke(0.5.dp, palette.cardBorder),
+            shadowElevation = 18.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "允许建立加密隧道",
+                        color = palette.ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Serein 使用 Android 系统 VpnService 创建本地加密通道，将网络流量加密转发至您自行配置的服务器。项目完全开源、坚持零日志原则，不内置公共代理节点，亦不篡改任何广告或第三方流量。",
+                        color = palette.muted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                InsetHairline(startIndent = 0.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "暂不允许",
+                            color = palette.muted,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .fillMaxHeight()
+                            .background(palette.hairline)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(onClick = onAccept),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "同意并继续",
+                            color = palette.accent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Subtle disclosure chevron rendered cleanly on Canvas (zero material icon bloat).
+ */
+@Composable
+fun AppleChevron(
+    modifier: Modifier = Modifier,
+    color: Color = LocalSereinPalette.current.muted.copy(alpha = 0.65f),
+    size: Dp = 15.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.6.dp.toPx()
+        val path = Path().apply {
+            moveTo(this@Canvas.size.width * 0.36f, this@Canvas.size.height * 0.22f)
+            lineTo(this@Canvas.size.width * 0.66f, this@Canvas.size.height * 0.50f)
+            lineTo(this@Canvas.size.width * 0.36f, this@Canvas.size.height * 0.78f)
+        }
+        drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}
+
+/**
+ * Minimal checkmark drawn crisply on Canvas.
+ */
+@Composable
+fun AppleCheckmark(
+    modifier: Modifier = Modifier,
+    color: Color = LocalSereinPalette.current.accent,
+    size: Dp = 15.dp
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 2.dp.toPx()
+        val path = Path().apply {
+            moveTo(this@Canvas.size.width * 0.18f, this@Canvas.size.height * 0.52f)
+            lineTo(this@Canvas.size.width * 0.42f, this@Canvas.size.height * 0.76f)
+            lineTo(this@Canvas.size.width * 0.84f, this@Canvas.size.height * 0.26f)
+        }
+        drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
+    }
+}

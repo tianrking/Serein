@@ -1,0 +1,748 @@
+package eu.w0x7ce.serein.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.w0x7ce.serein.model.ProfileType
+import eu.w0x7ce.serein.ui.components.AppleCheckmark
+import eu.w0x7ce.serein.ui.components.InsetGroupedCard
+import eu.w0x7ce.serein.ui.components.InsetHairline
+import eu.w0x7ce.serein.ui.components.VpnConsentDisclosureDialog
+import eu.w0x7ce.serein.ui.editor.NodeEditorScreen
+import eu.w0x7ce.serein.ui.editor.RuleEditorScreen
+import eu.w0x7ce.serein.ui.editor.YamlEditorScreen
+import eu.w0x7ce.serein.ui.engine.EngineMonitorScreen
+import eu.w0x7ce.serein.ui.home.HomeScreen
+import eu.w0x7ce.serein.ui.profiles.ProfilesScreen
+import eu.w0x7ce.serein.ui.settings.PerAppScreen
+import eu.w0x7ce.serein.ui.settings.SettingsScreen
+import eu.w0x7ce.serein.ui.theme.LocalSereinPalette
+import eu.w0x7ce.serein.ui.theme.SereinAtmosphericWash
+import eu.w0x7ce.serein.ui.theme.SereinTheme
+
+@Composable
+fun SereinRoot(
+    viewModel: SereinViewModel,
+    onRequestVpnPermission: (Intent) -> Unit
+) {
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val tunnelState by viewModel.tunnelState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val activeProfile = remember(snapshot) { viewModel.repository.activeProfile(snapshot) }
+    val selectedNode = remember(snapshot) { viewModel.repository.activeSelectedNode(snapshot) }
+    val allNodes = remember(snapshot) { viewModel.repository.allKnownNodes(snapshot) }
+
+    BackHandler(enabled = uiState.activeSheet != null || uiState.subPageStack.isNotEmpty()) {
+        if (uiState.activeSheet != null) {
+            viewModel.dismissSheet()
+        } else {
+            viewModel.popSubPage()
+        }
+    }
+
+    SereinTheme(themeId = snapshot.settings.themeId) {
+        val palette = LocalSereinPalette.current
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.canvas)
+        ) {
+            // Subtle romantic watercolor top atmospheric wash
+            SereinAtmosphericWash()
+
+            // Main 3-Tab Shell
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = uiState.activeTab,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        },
+                        label = "tabSwitch"
+                    ) { tab ->
+                        when (tab) {
+                            SereinTab.HOME -> HomeScreen(
+                                snapshot = snapshot,
+                                tunnelState = tunnelState,
+                                uiState = uiState,
+                                activeProfile = activeProfile,
+                                selectedNode = selectedNode,
+                                onOpenProfileSwitcher = { viewModel.openSheet(SereinSheet.ProfileSwitcher) },
+                                onOpenAddSheet = { viewModel.openSheet(SereinSheet.AddAction) },
+                                onOpenImportYaml = { viewModel.openSheet(SereinSheet.ImportYaml) },
+                                onCreateNewNode = { viewModel.pushSubPage(SereinSubPage.NodeEditor(null, isNew = true)) },
+                                onToggleTunnel = { viewModel.toggleTunnel(onRequestVpnPermission) },
+                                onSelectRoutingMode = viewModel::setRoutingMode,
+                                onSelectGroup = viewModel::selectGroupKey,
+                                onSelectPureFilter = viewModel::selectPureProtocolFilter,
+                                onProbeAll = viewModel::probeAllActiveNodes,
+                                onSelectNode = viewModel::selectNodeInCurrentWorkspace,
+                                onEditNode = { nodeId -> viewModel.pushSubPage(SereinSubPage.NodeEditor(nodeId, isNew = false)) }
+                            )
+
+                            SereinTab.PROFILES -> ProfilesScreen(
+                                snapshot = snapshot,
+                                activeProfile = activeProfile,
+                                onOpenImportYaml = { viewModel.openSheet(SereinSheet.ImportYaml) },
+                                onSelectProfile = viewModel::selectProfile,
+                                onSwitchPureVault = viewModel::switchToPureVaultMode,
+                                onRefreshProfile = viewModel::refreshProfile,
+                                onOpenYamlEditor = { pid -> viewModel.pushSubPage(SereinSubPage.YamlEditor(pid)) },
+                                onOpenPerApp = { viewModel.pushSubPage(SereinSubPage.PerApp) },
+                                onAddRule = { viewModel.pushSubPage(SereinSubPage.RuleEditor(null, isGlobal = activeProfile == null, isNew = true)) },
+                                onEditRule = { rule ->
+                                    viewModel.pushSubPage(
+                                        SereinSubPage.RuleEditor(
+                                            ruleId = rule.id,
+                                            isGlobal = rule.isGlobal,
+                                            isNew = false
+                                        )
+                                    )
+                                },
+                                onToggleRule = viewModel::toggleRuleEnabled
+                            )
+
+                            SereinTab.ENGINE -> EngineMonitorScreen(
+                                snapshot = snapshot,
+                                tunnelState = tunnelState,
+                                engineManager = viewModel.engineManager,
+                                waveformSamples = uiState.throughputSamples,
+                                onOpenSettings = { viewModel.pushSubPage(SereinSubPage.Settings) },
+                                onSelectConnection = { conn ->
+                                    viewModel.openSheet(SereinSheet.ConnectionRuleAction(conn))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Translucent Apple-Style 3-Tab Bottom Navigation Bar
+                SereinBottomTabBar(
+                    activeTab = uiState.activeTab,
+                    onSelectTab = viewModel::selectTab
+                )
+            }
+
+            // Full-Screen Apple Push Subpages
+            AnimatedVisibility(
+                visible = uiState.topSubPage != null,
+                enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
+                exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(160))
+            ) {
+                when (val page = uiState.topSubPage) {
+                    is SereinSubPage.NodeEditor -> {
+                        val existing = if (page.isNew || page.nodeId == null) null
+                        else allNodes.firstOrNull { it.id == page.nodeId }
+                        NodeEditorScreen(
+                            existingNode = existing,
+                            snapshot = snapshot,
+                            allNodes = allNodes,
+                            onCancel = viewModel::popSubPage,
+                            onSave = viewModel::saveNode,
+                            onProbeDraft = viewModel::probeSingleNode,
+                            onCopyShareUri = viewModel::copyNodeShareUri,
+                            onDuplicate = viewModel::duplicateNode,
+                            onDelete = viewModel::deleteNode
+                        )
+                    }
+
+                    is SereinSubPage.RuleEditor -> {
+                        val existing = if (page.isNew || page.ruleId == null) null
+                        else if (page.isGlobal) snapshot.globalRules.firstOrNull { it.id == page.ruleId }
+                        else activeProfile?.overlayRules?.firstOrNull { it.id == page.ruleId }
+                        RuleEditorScreen(
+                            existingRule = existing,
+                            activeProfile = activeProfile,
+                            snapshot = snapshot,
+                            onCancel = viewModel::popSubPage,
+                            onSave = viewModel::saveRule,
+                            onDelete = viewModel::deleteRule
+                        )
+                    }
+
+                    is SereinSubPage.YamlEditor -> {
+                        val profile = snapshot.profiles.firstOrNull { it.id == page.profileId }
+                        if (profile != null) {
+                            YamlEditorScreen(
+                                profile = profile,
+                                onCancel = viewModel::popSubPage,
+                                onApply = { text -> viewModel.updateProfileYaml(profile.id, text) }
+                            )
+                        } else {
+                            LaunchedEffect(page.profileId) {
+                                viewModel.popSubPage()
+                            }
+                        }
+                    }
+
+                    SereinSubPage.PerApp -> PerAppScreen(
+                        apps = snapshot.perAppItems,
+                        onBack = viewModel::popSubPage,
+                        onToggleBypass = viewModel::togglePerAppBypass,
+                        onSetAllBypass = viewModel::setAllPerAppBypass,
+                        onRefreshApps = viewModel::refreshInstalledApps
+                    )
+
+                    SereinSubPage.Settings -> SettingsScreen(
+                        settings = snapshot.settings,
+                        onBack = viewModel::popSubPage,
+                        onSelectTheme = viewModel::setTheme,
+                        onUpdateSettings = viewModel::updateSettings,
+                        onExportBackup = viewModel::exportBackupToClipboard,
+                        onResetStarterData = viewModel::resetToStarterData,
+                        onClearToEmptyState = viewModel::clearToEmptyState
+                    )
+
+                    null -> Unit
+                }
+            }
+
+            // Quiet Bottom Action Sheets
+            val sheet = uiState.activeSheet
+            if (sheet != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.42f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = viewModel::dismissSheet
+                        ),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .imePadding()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { /* consume click */ },
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                        color = palette.canvas
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 36.dp, height = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.hairline)
+                                    .align(Alignment.CenterHorizontally)
+                            )
+
+                            when (sheet) {
+                                SereinSheet.ProfileSwitcher -> ProfileSwitcherSheetContent(
+                                    snapshot = snapshot,
+                                    activeProfileId = activeProfile?.id,
+                                    onSelectProfile = viewModel::selectProfile,
+                                    onSwitchPureVault = viewModel::switchToPureVaultMode,
+                                    onDismiss = viewModel::dismissSheet
+                                )
+
+                                SereinSheet.AddAction -> AddActionSheetContent(
+                                    onImportClipboard = viewModel::importFromClipboard,
+                                    onNewNode = { viewModel.pushSubPage(SereinSubPage.NodeEditor(null, isNew = true)) },
+                                    onImportYaml = { viewModel.openSheet(SereinSheet.ImportYaml) },
+                                    onNewRule = {
+                                        viewModel.pushSubPage(
+                                            SereinSubPage.RuleEditor(
+                                                ruleId = null,
+                                                isGlobal = activeProfile == null,
+                                                isNew = true
+                                            )
+                                        )
+                                    },
+                                    onDismiss = viewModel::dismissSheet
+                                )
+
+                                SereinSheet.ImportYaml -> ImportYamlSheetContent(
+                                    onImport = viewModel::importYamlProfile,
+                                    onDismiss = viewModel::dismissSheet
+                                )
+
+                                is SereinSheet.ConnectionRuleAction -> ConnectionRuleSheetContent(
+                                    host = sheet.connection.host,
+                                    activeProfile = activeProfile,
+                                    onSelectTarget = { target ->
+                                        viewModel.saveQuickRuleForConnection(sheet.connection, target)
+                                    },
+                                    onDismiss = viewModel::dismissSheet
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Google Play VpnService Prominent Disclosure Dialog
+            if (uiState.showVpnConsentDialog) {
+                VpnConsentDisclosureDialog(
+                    onDismiss = viewModel::dismissVpnConsent,
+                    onAccept = { viewModel.acceptVpnConsentAndStart(onRequestVpnPermission) }
+                )
+            }
+
+            // Whisper-Quiet Floating Pill Toast
+            AnimatedVisibility(
+                visible = uiState.toastMessage != null,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 2 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 2 },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 10.dp, start = 24.dp, end = 24.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = palette.ink,
+                    shadowElevation = 8.dp
+                ) {
+                    Text(
+                        text = uiState.toastMessage.orEmpty(),
+                        color = palette.card,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SereinBottomTabBar(
+    activeTab: SereinTab,
+    onSelectTab: (SereinTab) -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.card.copy(alpha = 0.92f))
+    ) {
+        InsetHairline(startIndent = 0.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(60.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SereinTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val color = if (selected) palette.accent else palette.muted
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelectTab(tab) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    TabVectorIcon(tab = tab, color = color)
+                    Text(
+                        text = tab.label,
+                        color = color,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabVectorIcon(tab: SereinTab, color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        when (tab) {
+            SereinTab.HOME -> {
+                // Clean minimalist shield
+                val path = Path().apply {
+                    moveTo(w * 0.5f, h * 0.10f)
+                    lineTo(w * 0.84f, h * 0.24f)
+                    lineTo(w * 0.84f, h * 0.52f)
+                    cubicTo(w * 0.84f, h * 0.74f, w * 0.68f, h * 0.86f, w * 0.5f, h * 0.92f)
+                    cubicTo(w * 0.32f, h * 0.86f, w * 0.16f, h * 0.74f, w * 0.16f, h * 0.52f)
+                    lineTo(w * 0.16f, h * 0.24f)
+                    close()
+                }
+                drawPath(path, color = color, style = stroke)
+            }
+
+            SereinTab.PROFILES -> {
+                // Minimalist folded document
+                val path = Path().apply {
+                    moveTo(w * 0.24f, h * 0.12f)
+                    lineTo(w * 0.62f, h * 0.12f)
+                    lineTo(w * 0.80f, h * 0.30f)
+                    lineTo(w * 0.80f, h * 0.88f)
+                    lineTo(w * 0.24f, h * 0.88f)
+                    close()
+                }
+                drawPath(path, color = color, style = stroke)
+                val fold = Path().apply {
+                    moveTo(w * 0.60f, h * 0.12f)
+                    lineTo(w * 0.60f, h * 0.31f)
+                    lineTo(w * 0.80f, h * 0.31f)
+                }
+                drawPath(fold, color = color, style = stroke)
+            }
+
+            SereinTab.ENGINE -> {
+                // Minimalist activity pulse line
+                val path = Path().apply {
+                    moveTo(w * 0.08f, h * 0.52f)
+                    lineTo(w * 0.26f, h * 0.52f)
+                    lineTo(w * 0.40f, h * 0.18f)
+                    lineTo(w * 0.58f, h * 0.84f)
+                    lineTo(w * 0.72f, h * 0.52f)
+                    lineTo(w * 0.92f, h * 0.52f)
+                }
+                drawPath(path, color = color, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetHeader(title: String, onDismiss: () -> Unit) {
+    val palette = LocalSereinPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = palette.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "完成",
+            color = palette.accent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clickable(onClick = onDismiss)
+                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun ProfileSwitcherSheetContent(
+    snapshot: eu.w0x7ce.serein.model.SereinSnapshot,
+    activeProfileId: String?,
+    onSelectProfile: (String) -> Unit,
+    onSwitchPureVault: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    SheetHeader("切换配置", onDismiss)
+    InsetGroupedCard {
+        val yamlProfiles = snapshot.profiles.filter { it.type == ProfileType.YAML }
+        yamlProfiles.forEachIndexed { idx, profile ->
+            val selected = profile.id == activeProfileId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectProfile(profile.id) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(profile.name, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "${profile.groups.size} 策略组 · ${profile.overlayRules.size} 自定义规则",
+                        color = palette.muted,
+                        fontSize = 12.sp
+                    )
+                }
+                if (selected) AppleCheckmark(color = palette.accent, size = 15.dp)
+            }
+            InsetHairline(startIndent = 16.dp)
+        }
+
+        val pureActive = activeProfileId == null ||
+            snapshot.profiles.firstOrNull { it.id == activeProfileId }?.type == ProfileType.PURE_VAULT
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onSwitchPureVault)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("纯自建模式", color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "无 YAML 策略组 · ${snapshot.vaultNodes.size} 个自建节点",
+                    color = palette.muted,
+                    fontSize = 12.sp
+                )
+            }
+            if (pureActive) AppleCheckmark(color = palette.accent, size = 15.dp)
+        }
+    }
+}
+
+@Composable
+private fun AddActionSheetContent(
+    onImportClipboard: () -> Unit,
+    onNewNode: () -> Unit,
+    onImportYaml: () -> Unit,
+    onNewRule: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    SheetHeader("添加", onDismiss)
+    val items = listOf(
+        Triple("从剪贴板识别导入", "自动解析 AnyTLS / Mieru / VLESS / Clash YAML", onImportClipboard),
+        Triple("新建协议节点", "AnyTLS · Mieru · VLESS-REALITY · Hysteria2 · Naive", onNewNode),
+        Triple("导入独立 Clash YAML", "完全隔离策略组、节点与 Overlay 规则", onImportYaml),
+        Triple("新建分流规则（支持正则）", "DOMAIN-REGEX · IP-CIDR · GeoSite · 应用包名", onNewRule)
+    )
+    InsetGroupedCard {
+        items.forEachIndexed { idx, (title, subtitle, action) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = action)
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Text(title, color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(subtitle, color = palette.muted, fontSize = 12.sp)
+            }
+            if (idx < items.lastIndex) InsetHairline(startIndent = 16.dp)
+        }
+    }
+}
+
+@Composable
+private fun ImportYamlSheetContent(
+    onImport: (String, String, String) -> Boolean,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    var name by remember { mutableStateOf("新订阅配置.yaml") }
+    var url by remember { mutableStateOf("") }
+    var content by remember {
+        mutableStateOf(
+            """
+            mode: rule
+            proxies:
+              - name: "Tokyo Edge"
+                type: hysteria2
+                server: tyo.example.com
+                port: 443
+                password: change-me
+            proxy-groups:
+              - name: "默认出口"
+                type: select
+                proxies: ["Tokyo Edge"]
+            rules:
+              - GEOIP,CN,DIRECT
+              - MATCH,默认出口
+            """.trimIndent()
+        )
+    }
+
+    SheetHeader("导入独立 Clash YAML", onDismiss)
+    InsetGroupedCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("名称", color = palette.ink, fontSize = 14.sp)
+            BasicTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                textStyle = TextStyle(color = palette.ink, fontSize = 14.sp),
+                cursorBrush = SolidColor(palette.accent),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        InsetHairline(startIndent = 16.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("订阅地址", color = palette.ink, fontSize = 14.sp)
+            Box(modifier = Modifier.weight(1f)) {
+                if (url.isEmpty()) {
+                    Text("可选 https://...", color = palette.muted, fontSize = 13.sp)
+                }
+                BasicTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = palette.ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        InsetHairline(startIndent = 16.dp)
+        BasicTextField(
+            value = content,
+            onValueChange = { content = it },
+            textStyle = TextStyle(
+                color = palette.ink,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                fontFamily = FontFamily.Monospace
+            ),
+            cursorBrush = SolidColor(palette.accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onImport(name.trim().ifEmpty { "新订阅.yaml" }, url.trim(), content) },
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accent
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 13.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "校验并导入",
+                color = palette.onAccent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionRuleSheetContent(
+    host: String,
+    activeProfile: eu.w0x7ce.serein.model.YamlProfile?,
+    onSelectTarget: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSereinPalette.current
+    val targets = remember(activeProfile) {
+        buildList {
+            activeProfile?.groups?.forEach { add(it.label) }
+            add("DIRECT")
+            add("REJECT")
+        }.distinct()
+    }
+    SheetHeader(host, onDismiss)
+    InsetGroupedCard {
+        targets.forEachIndexed { idx, target ->
+            val label = when (target) {
+                "DIRECT" -> "设为直连 (DIRECT)"
+                "REJECT" -> "设为拦截 (REJECT)"
+                else -> "设为「$target」"
+            }
+            Text(
+                text = label,
+                color = if (target == "REJECT") palette.error else palette.ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectTarget(target) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            )
+            if (idx < targets.lastIndex) InsetHairline(startIndent = 16.dp)
+        }
+    }
+}
